@@ -1,9 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -11,4 +5,531 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+model bai_thuoc_mau {
+  bai_thuoc_mau_id       String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ma_bai_thuoc           String                   @unique @db.VarChar(50)
+  ten_bai_thuoc          String                   @db.VarChar(255)
+  chi_dinh               String?
+  cach_bao_che           String?
+  phien_ban              Int                      @default(1)
+  dang_hoat_dong         Boolean                  @default(true)
+  tao_boi                String?                  @db.Uuid
+  tao_luc                DateTime                 @default(now()) @db.Timestamptz(6)
+  nguoi_dung             nguoi_dung?              @relation(fields: [tao_boi], references: [nguoi_dung_id], onDelete: NoAction, onUpdate: NoAction)
+  chi_tiet_bai_thuoc_mau chi_tiet_bai_thuoc_mau[]
+  don_thuoc              don_thuoc[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model benh_nhan {
+  benh_nhan_id   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ma_benh_nhan   String          @unique @db.VarChar(50)
+  ho_ten         String          @db.VarChar(255)
+  ngay_sinh      DateTime?       @db.Date
+  gioi_tinh      String?         @db.VarChar(20)
+  so_dien_thoai  String?         @db.VarChar(30)
+  email          String?         @db.VarChar(255)
+  dia_chi        String?
+  so_dinh_danh   String?         @db.VarChar(50)
+  ghi_chu_di_ung String?
+  tao_luc        DateTime        @default(now()) @db.Timestamptz(6)
+  cap_nhat_luc   DateTime        @default(now()) @db.Timestamptz(6)
+  hoa_don        hoa_don[]
+  lan_kham       lan_kham[]
+  lich_hen       lich_hen[]
+  nguoi_lien_he  nguoi_lien_he[]
+
+  @@index([so_dien_thoai], map: "chi_muc_benh_nhan_so_dien_thoai")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model bien_dong_kho {
+  bien_dong_kho_id String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  lo_thuoc_id      String             @db.Uuid
+  loai_bien_dong   loai_bien_dong_kho
+  so_luong         Decimal            @db.Decimal(12, 3)
+  loai_tham_chieu  String?            @db.VarChar(50)
+  id_tham_chieu    String?            @db.Uuid
+  phat_sinh_luc    DateTime           @default(now()) @db.Timestamptz(6)
+  thuc_hien_boi    String?            @db.Uuid
+  ly_do            String?
+  lo_thuoc         lo_thuoc           @relation(fields: [lo_thuoc_id], references: [lo_thuoc_id], onDelete: NoAction, onUpdate: NoAction)
+  nguoi_dung       nguoi_dung?        @relation(fields: [thuc_hien_boi], references: [nguoi_dung_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([lo_thuoc_id, phat_sinh_luc(sort: Desc)], map: "chi_muc_bien_dong_lo_thuoc")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model chan_doan {
+  chan_doan_id       String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ma_chan_doan       String?              @db.VarChar(50)
+  ten_chan_doan      String               @db.VarChar(255)
+  he_thong           String               @db.VarChar(30)
+  dang_hoat_dong     Boolean              @default(true)
+  chan_doan_lam_sang chan_doan_lam_sang[]
+
+  @@unique([ma_chan_doan, he_thong])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model chan_doan_lam_sang {
+  ho_so_lam_sang_id String         @db.Uuid
+  chan_doan_id      String         @db.Uuid
+  loai_chan_doan    String         @db.VarChar(30)
+  ghi_chu           String?
+  chan_doan         chan_doan      @relation(fields: [chan_doan_id], references: [chan_doan_id], onDelete: NoAction, onUpdate: NoAction)
+  ho_so_lam_sang    ho_so_lam_sang @relation(fields: [ho_so_lam_sang_id], references: [ho_so_lam_sang_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([ho_so_lam_sang_id, chan_doan_id])
+}
+
+model chi_so_sinh_ton {
+  chi_so_sinh_ton_id  String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ho_so_lam_sang_id   String         @db.Uuid
+  do_luc              DateTime       @default(now()) @db.Timestamptz(6)
+  nhiet_do            Decimal?       @db.Decimal(4, 1)
+  huyet_ap_tam_thu    Int?
+  huyet_ap_tam_truong Int?
+  nhip_tim            Int?
+  nhip_tho            Int?
+  can_nang_kg         Decimal?       @db.Decimal(6, 2)
+  chieu_cao_cm        Decimal?       @db.Decimal(6, 2)
+  ghi_chu             String?
+  ho_so_lam_sang      ho_so_lam_sang @relation(fields: [ho_so_lam_sang_id], references: [ho_so_lam_sang_id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model chi_tiet_bai_thuoc_mau {
+  bai_thuoc_mau_id  String        @db.Uuid
+  duoc_lieu_id      String        @db.Uuid
+  so_luong_mac_dinh Decimal       @db.Decimal(12, 3)
+  don_vi_tinh_id    String        @db.Uuid
+  ghi_chu_bao_che   String?
+  thu_tu            Int           @default(0)
+  bai_thuoc_mau     bai_thuoc_mau @relation(fields: [bai_thuoc_mau_id], references: [bai_thuoc_mau_id], onDelete: Cascade, onUpdate: NoAction)
+  don_vi_tinh       don_vi_tinh   @relation(fields: [don_vi_tinh_id], references: [don_vi_tinh_id], onDelete: NoAction, onUpdate: NoAction)
+  duoc_lieu         duoc_lieu     @relation(fields: [duoc_lieu_id], references: [duoc_lieu_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([bai_thuoc_mau_id, duoc_lieu_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model chi_tiet_boc_thuoc {
+  chi_tiet_boc_thuoc_id String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  phieu_boc_thuoc_id    String             @db.Uuid
+  chi_tiet_don_thuoc_id String             @db.Uuid
+  lo_thuoc_id           String             @db.Uuid
+  duoc_lieu_id          String             @db.Uuid
+  so_luong              Decimal            @db.Decimal(12, 3)
+  don_vi_tinh_id        String             @db.Uuid
+  don_gia               Decimal            @default(0) @db.Decimal(14, 2)
+  chi_tiet_don_thuoc    chi_tiet_don_thuoc @relation(fields: [chi_tiet_don_thuoc_id], references: [chi_tiet_don_thuoc_id], onDelete: NoAction, onUpdate: NoAction)
+  don_vi_tinh           don_vi_tinh        @relation(fields: [don_vi_tinh_id], references: [don_vi_tinh_id], onDelete: NoAction, onUpdate: NoAction)
+  duoc_lieu             duoc_lieu          @relation(fields: [duoc_lieu_id], references: [duoc_lieu_id], onDelete: NoAction, onUpdate: NoAction)
+  lo_thuoc              lo_thuoc           @relation(fields: [lo_thuoc_id], references: [lo_thuoc_id], onDelete: NoAction, onUpdate: NoAction)
+  phieu_boc_thuoc       phieu_boc_thuoc    @relation(fields: [phieu_boc_thuoc_id], references: [phieu_boc_thuoc_id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model chi_tiet_don_thuoc {
+  chi_tiet_don_thuoc_id String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  don_thuoc_id          String               @db.Uuid
+  duoc_lieu_id          String               @db.Uuid
+  so_luong              Decimal              @db.Decimal(12, 3)
+  don_vi_tinh_id        String               @db.Uuid
+  mo_ta_lieu_dung       String?              @db.VarChar(255)
+  cach_bao_che          String?              @db.VarChar(255)
+  ghi_chu               String?
+  thu_tu                Int                  @default(0)
+  chi_tiet_boc_thuoc    chi_tiet_boc_thuoc[]
+  don_thuoc             don_thuoc            @relation(fields: [don_thuoc_id], references: [don_thuoc_id], onDelete: Cascade, onUpdate: NoAction)
+  don_vi_tinh           don_vi_tinh          @relation(fields: [don_vi_tinh_id], references: [don_vi_tinh_id], onDelete: NoAction, onUpdate: NoAction)
+  duoc_lieu             duoc_lieu            @relation(fields: [duoc_lieu_id], references: [duoc_lieu_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([don_thuoc_id, duoc_lieu_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model chi_tiet_hoa_don {
+  chi_tiet_hoa_don_id String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  hoa_don_id          String  @db.Uuid
+  loai_dich_vu        String  @db.VarChar(30)
+  mo_ta               String
+  loai_tham_chieu     String? @db.VarChar(50)
+  id_tham_chieu       String? @db.Uuid
+  so_luong            Decimal @default(1) @db.Decimal(12, 3)
+  don_gia             Decimal @db.Decimal(14, 2)
+  tien_giam           Decimal @default(0) @db.Decimal(14, 2)
+  thanh_tien          Decimal @db.Decimal(14, 2)
+  hoa_don             hoa_don @relation(fields: [hoa_don_id], references: [hoa_don_id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model don_thuoc {
+  don_thuoc_id       String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  lan_kham_id        String               @db.Uuid
+  bai_thuoc_mau_id   String?              @db.Uuid
+  nguon_don_thuoc    nguon_don_thuoc
+  trang_thai         trang_thai_don_thuoc @default(nhap)
+  nhan_vien_ke_id    String               @db.Uuid
+  so_ngay_dung       Int?
+  huong_dan_su_dung  String?
+  cach_bao_che       String?
+  tao_luc            DateTime             @default(now()) @db.Timestamptz(6)
+  chi_tiet_don_thuoc chi_tiet_don_thuoc[]
+  bai_thuoc_mau      bai_thuoc_mau?       @relation(fields: [bai_thuoc_mau_id], references: [bai_thuoc_mau_id], onDelete: NoAction, onUpdate: NoAction)
+  lan_kham           lan_kham             @relation(fields: [lan_kham_id], references: [lan_kham_id], onDelete: NoAction, onUpdate: NoAction)
+  nhan_vien          nhan_vien            @relation(fields: [nhan_vien_ke_id], references: [nhan_vien_id], onDelete: NoAction, onUpdate: NoAction)
+  phieu_boc_thuoc    phieu_boc_thuoc?
+
+  @@index([lan_kham_id], map: "chi_muc_don_thuoc_lan_kham")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model don_vi_tinh {
+  don_vi_tinh_id         String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ma_don_vi              String                   @unique @db.VarChar(20)
+  ten_don_vi             String                   @db.VarChar(50)
+  so_chu_so_thap_phan    Int                      @default(2) @db.SmallInt
+  chi_tiet_bai_thuoc_mau chi_tiet_bai_thuoc_mau[]
+  chi_tiet_boc_thuoc     chi_tiet_boc_thuoc[]
+  chi_tiet_don_thuoc     chi_tiet_don_thuoc[]
+  duoc_lieu              duoc_lieu[]
+  lo_thuoc               lo_thuoc[]
+}
+
+model duoc_lieu {
+  duoc_lieu_id           String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ma_duoc_lieu           String                   @unique @db.VarChar(50)
+  ten_duoc_lieu          String                   @db.VarChar(255)
+  ten_khoa_hoc           String?                  @db.VarChar(255)
+  nguon_goc              String?
+  don_vi_tinh_id         String                   @db.Uuid
+  can_theo_doi_lo        Boolean                  @default(true)
+  dang_hoat_dong         Boolean                  @default(true)
+  ghi_chu                String?
+  chi_tiet_bai_thuoc_mau chi_tiet_bai_thuoc_mau[]
+  chi_tiet_boc_thuoc     chi_tiet_boc_thuoc[]
+  chi_tiet_don_thuoc     chi_tiet_don_thuoc[]
+  don_vi_tinh            don_vi_tinh              @relation(fields: [don_vi_tinh_id], references: [don_vi_tinh_id], onDelete: NoAction, onUpdate: NoAction)
+  lo_thuoc               lo_thuoc[]
+}
+
+model ho_so_lam_sang {
+  ho_so_lam_sang_id         String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  lan_kham_id               String               @unique @db.Uuid
+  ly_do_kham                String?
+  qua_trinh_benh            String?
+  tien_su_benh              String?
+  tien_su_gia_dinh          String?
+  chan_doan_y_hoc_hien_dai  String?
+  chan_doan_y_hoc_co_truyen String?
+  huong_dieu_tri            String?
+  ghi_chu_bac_si            String?
+  tao_boi                   String?              @db.Uuid
+  tao_luc                   DateTime             @default(now()) @db.Timestamptz(6)
+  cap_nhat_luc              DateTime             @default(now()) @db.Timestamptz(6)
+  chan_doan_lam_sang        chan_doan_lam_sang[]
+  chi_so_sinh_ton           chi_so_sinh_ton[]
+  lan_kham                  lan_kham             @relation(fields: [lan_kham_id], references: [lan_kham_id], onDelete: NoAction, onUpdate: NoAction)
+  nguoi_dung                nguoi_dung?          @relation(fields: [tao_boi], references: [nguoi_dung_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model hoa_don {
+  hoa_don_id       String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  so_hoa_don       String             @unique @db.VarChar(50)
+  lan_kham_id      String             @unique @db.Uuid
+  benh_nhan_id     String             @db.Uuid
+  trang_thai       trang_thai_hoa_don @default(nhap)
+  tien_truoc_giam  Decimal            @default(0) @db.Decimal(14, 2)
+  tien_giam        Decimal            @default(0) @db.Decimal(14, 2)
+  tong_tien        Decimal            @default(0) @db.Decimal(14, 2)
+  phat_hanh_luc    DateTime?          @db.Timestamptz(6)
+  tao_boi          String?            @db.Uuid
+  tao_luc          DateTime           @default(now()) @db.Timestamptz(6)
+  chi_tiet_hoa_don chi_tiet_hoa_don[]
+  benh_nhan        benh_nhan          @relation(fields: [benh_nhan_id], references: [benh_nhan_id], onDelete: NoAction, onUpdate: NoAction)
+  lan_kham         lan_kham           @relation(fields: [lan_kham_id], references: [lan_kham_id], onDelete: NoAction, onUpdate: NoAction)
+  nguoi_dung       nguoi_dung?        @relation(fields: [tao_boi], references: [nguoi_dung_id], onDelete: NoAction, onUpdate: NoAction)
+  thanh_toan       thanh_toan[]
+
+  @@index([benh_nhan_id, tao_luc(sort: Desc)], map: "chi_muc_hoa_don_benh_nhan")
+}
+
+model kho_thuoc {
+  kho_thuoc_id    String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  phong_kham_id   String            @db.Uuid
+  ma_kho          String            @db.VarChar(50)
+  ten_kho         String            @db.VarChar(255)
+  dia_chi         String?
+  dang_hoat_dong  Boolean           @default(true)
+  tao_luc         DateTime          @default(now()) @db.Timestamptz(6)
+  phong_kham      phong_kham        @relation(fields: [phong_kham_id], references: [phong_kham_id], onDelete: NoAction, onUpdate: NoAction)
+  lo_thuoc        lo_thuoc[]
+  phieu_boc_thuoc phieu_boc_thuoc[]
+
+  @@unique([phong_kham_id, ma_kho])
+}
+
+model lan_kham {
+  lan_kham_id    String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  benh_nhan_id   String              @db.Uuid
+  lich_hen_id    String?             @unique @db.Uuid
+  nhan_vien_id   String?             @db.Uuid
+  so_lan_kham    Int
+  trang_thai     trang_thai_lan_kham @default(dang_cho)
+  vao_kham_luc   DateTime?           @db.Timestamptz(6)
+  bat_dau_luc    DateTime?           @db.Timestamptz(6)
+  ket_thuc_luc   DateTime?           @db.Timestamptz(6)
+  tao_luc        DateTime            @default(now()) @db.Timestamptz(6)
+  don_thuoc      don_thuoc[]
+  ho_so_lam_sang ho_so_lam_sang?
+  hoa_don        hoa_don?
+  benh_nhan      benh_nhan           @relation(fields: [benh_nhan_id], references: [benh_nhan_id], onDelete: NoAction, onUpdate: NoAction)
+  lich_hen       lich_hen?           @relation(fields: [lich_hen_id], references: [lich_hen_id], onDelete: NoAction, onUpdate: NoAction)
+  nhan_vien      nhan_vien?          @relation(fields: [nhan_vien_id], references: [nhan_vien_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([benh_nhan_id, so_lan_kham])
+  @@index([benh_nhan_id, tao_luc(sort: Desc)], map: "chi_muc_lan_kham_benh_nhan")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model lich_hen {
+  lich_hen_id  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  benh_nhan_id String              @db.Uuid
+  nhan_vien_id String?             @db.Uuid
+  bat_dau_luc  DateTime            @db.Timestamptz(6)
+  ket_thuc_luc DateTime?           @db.Timestamptz(6)
+  trang_thai   trang_thai_lich_hen @default(da_dat)
+  ly_do_kham   String?
+  ghi_chu      String?
+  tao_boi      String?             @db.Uuid
+  tao_luc      DateTime            @default(now()) @db.Timestamptz(6)
+  lan_kham     lan_kham?
+  benh_nhan    benh_nhan           @relation(fields: [benh_nhan_id], references: [benh_nhan_id], onDelete: NoAction, onUpdate: NoAction)
+  nhan_vien    nhan_vien?          @relation(fields: [nhan_vien_id], references: [nhan_vien_id], onDelete: NoAction, onUpdate: NoAction)
+  nguoi_dung   nguoi_dung?         @relation(fields: [tao_boi], references: [nguoi_dung_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([bat_dau_luc, trang_thai], map: "chi_muc_lich_hen_thoi_gian")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model lo_thuoc {
+  lo_thuoc_id        String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kho_thuoc_id       String               @db.Uuid
+  duoc_lieu_id       String               @db.Uuid
+  so_lo              String               @db.VarChar(100)
+  han_su_dung        DateTime?            @db.Date
+  ngay_nhap          DateTime             @default(dbgenerated("CURRENT_DATE")) @db.Date
+  so_luong_ton       Decimal              @default(0) @db.Decimal(12, 3)
+  so_luong_da_giu    Decimal              @default(0) @db.Decimal(12, 3)
+  don_vi_tinh_id     String               @db.Uuid
+  bien_dong_kho      bien_dong_kho[]
+  chi_tiet_boc_thuoc chi_tiet_boc_thuoc[]
+  don_vi_tinh        don_vi_tinh          @relation(fields: [don_vi_tinh_id], references: [don_vi_tinh_id], onDelete: NoAction, onUpdate: NoAction)
+  duoc_lieu          duoc_lieu            @relation(fields: [duoc_lieu_id], references: [duoc_lieu_id], onDelete: NoAction, onUpdate: NoAction)
+  kho_thuoc          kho_thuoc            @relation(fields: [kho_thuoc_id], references: [kho_thuoc_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([kho_thuoc_id, duoc_lieu_id, so_lo])
+  @@index([duoc_lieu_id, han_su_dung], map: "chi_muc_lo_thuoc_duoc_lieu")
+}
+
+model nguoi_dung {
+  nguoi_dung_id      String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ten_dang_nhap      String               @unique @db.VarChar(100)
+  mat_khau_ma_hoa    String
+  ho_ten             String               @db.VarChar(255)
+  email              String?              @db.VarChar(255)
+  so_dien_thoai      String?              @db.VarChar(30)
+  dang_hoat_dong     Boolean              @default(true)
+  dang_nhap_cuoi_luc DateTime?            @db.Timestamptz(6)
+  tao_luc            DateTime             @default(now()) @db.Timestamptz(6)
+  bai_thuoc_mau      bai_thuoc_mau[]
+  bien_dong_kho      bien_dong_kho[]
+  ho_so_lam_sang     ho_so_lam_sang[]
+  hoa_don            hoa_don[]
+  lich_hen           lich_hen[]
+  nguoi_dung_vai_tro nguoi_dung_vai_tro[]
+  nhan_vien          nhan_vien?
+  nhat_ky_thay_doi   nhat_ky_thay_doi[]
+  thanh_toan         thanh_toan[]
+}
+
+model nguoi_dung_vai_tro {
+  nguoi_dung_id String     @db.Uuid
+  vai_tro_id    String     @db.Uuid
+  nguoi_dung    nguoi_dung @relation(fields: [nguoi_dung_id], references: [nguoi_dung_id], onDelete: Cascade, onUpdate: NoAction)
+  vai_tro       vai_tro    @relation(fields: [vai_tro_id], references: [vai_tro_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([nguoi_dung_id, vai_tro_id])
+}
+
+model nguoi_lien_he {
+  nguoi_lien_he_id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  benh_nhan_id              String    @db.Uuid
+  ho_ten                    String    @db.VarChar(255)
+  moi_quan_he               String?   @db.VarChar(100)
+  so_dien_thoai             String    @db.VarChar(30)
+  la_nguoi_lien_he_khan_cap Boolean   @default(false)
+  benh_nhan                 benh_nhan @relation(fields: [benh_nhan_id], references: [benh_nhan_id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model nha_cung_cap {
+  nha_cung_cap_id  String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ma_nha_cung_cap  String  @unique @db.VarChar(50)
+  ten_nha_cung_cap String  @db.VarChar(255)
+  so_dien_thoai    String? @db.VarChar(30)
+  dia_chi          String?
+  ma_so_thue       String? @db.VarChar(50)
+  dang_hoat_dong   Boolean @default(true)
+}
+
+model nhan_vien {
+  nhan_vien_id    String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nguoi_dung_id   String?           @unique @db.Uuid
+  phong_kham_id   String            @db.Uuid
+  ma_nhan_vien    String            @db.VarChar(50)
+  ho_ten          String            @db.VarChar(255)
+  chuc_danh       String?           @db.VarChar(100)
+  so_chung_chi    String?           @db.VarChar(100)
+  dang_hoat_dong  Boolean           @default(true)
+  tao_luc         DateTime          @default(now()) @db.Timestamptz(6)
+  don_thuoc       don_thuoc[]
+  lan_kham        lan_kham[]
+  lich_hen        lich_hen[]
+  nguoi_dung      nguoi_dung?       @relation(fields: [nguoi_dung_id], references: [nguoi_dung_id], onDelete: NoAction, onUpdate: NoAction)
+  phong_kham      phong_kham        @relation(fields: [phong_kham_id], references: [phong_kham_id], onDelete: NoAction, onUpdate: NoAction)
+  phieu_boc_thuoc phieu_boc_thuoc[]
+
+  @@unique([phong_kham_id, ma_nhan_vien])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model nhat_ky_thay_doi {
+  nhat_ky_thay_doi_id BigInt      @id @default(autoincrement())
+  ten_bang            String      @db.VarChar(100)
+  ban_ghi_id          String?     @db.Uuid
+  hanh_dong           String      @db.VarChar(20)
+  du_lieu_cu          Json?
+  du_lieu_moi         Json?
+  thuc_hien_boi       String?     @db.Uuid
+  thuc_hien_luc       DateTime    @default(now()) @db.Timestamptz(6)
+  nguoi_dung          nguoi_dung? @relation(fields: [thuc_hien_boi], references: [nguoi_dung_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model phieu_boc_thuoc {
+  phieu_boc_thuoc_id String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  don_thuoc_id       String               @unique @db.Uuid
+  kho_thuoc_id       String               @db.Uuid
+  nhan_vien_boc_id   String               @db.Uuid
+  trang_thai         trang_thai_boc_thuoc @default(dang_chuan_bi)
+  boc_luc            DateTime?            @db.Timestamptz(6)
+  ghi_chu            String?
+  tao_luc            DateTime             @default(now()) @db.Timestamptz(6)
+  chi_tiet_boc_thuoc chi_tiet_boc_thuoc[]
+  don_thuoc          don_thuoc            @relation(fields: [don_thuoc_id], references: [don_thuoc_id], onDelete: NoAction, onUpdate: NoAction)
+  kho_thuoc          kho_thuoc            @relation(fields: [kho_thuoc_id], references: [kho_thuoc_id], onDelete: NoAction, onUpdate: NoAction)
+  nhan_vien          nhan_vien            @relation(fields: [nhan_vien_boc_id], references: [nhan_vien_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model phong_kham {
+  phong_kham_id  String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ma_phong_kham  String      @unique @db.VarChar(50)
+  ten_phong_kham String      @db.VarChar(255)
+  so_dien_thoai  String?     @db.VarChar(30)
+  dia_chi        String?
+  dang_hoat_dong Boolean     @default(true)
+  tao_luc        DateTime    @default(now()) @db.Timestamptz(6)
+  cap_nhat_luc   DateTime    @default(now()) @db.Timestamptz(6)
+  kho_thuoc      kho_thuoc[]
+  nhan_vien      nhan_vien[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model thanh_toan {
+  thanh_toan_id  String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  hoa_don_id     String                 @db.Uuid
+  so_tien        Decimal                @db.Decimal(14, 2)
+  phuong_thuc    phuong_thuc_thanh_toan
+  ma_giao_dich   String?                @db.VarChar(100)
+  thanh_toan_luc DateTime               @default(now()) @db.Timestamptz(6)
+  thu_boi        String?                @db.Uuid
+  ghi_chu        String?
+  hoa_don        hoa_don                @relation(fields: [hoa_don_id], references: [hoa_don_id], onDelete: NoAction, onUpdate: NoAction)
+  nguoi_dung     nguoi_dung?            @relation(fields: [thu_boi], references: [nguoi_dung_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([hoa_don_id], map: "chi_muc_thanh_toan_hoa_don")
+}
+
+model vai_tro {
+  vai_tro_id         String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ma_vai_tro         String               @unique @db.VarChar(50)
+  ten_vai_tro        String               @db.VarChar(100)
+  mo_ta              String?
+  dang_hoat_dong     Boolean              @default(true)
+  nguoi_dung_vai_tro nguoi_dung_vai_tro[]
+}
+
+enum loai_bien_dong_kho {
+  nhap_kho
+  boc_thuoc
+  dieu_chinh_tang
+  dieu_chinh_giam
+  tra_lai
+  het_han
+  hu_hong
+}
+
+enum nguon_don_thuoc {
+  nhap_thu_cong
+  tu_bai_thuoc_mau
+}
+
+enum phuong_thuc_thanh_toan {
+  tien_mat
+  chuyen_khoan
+  the
+  vi_dien_tu
+  khac
+}
+
+enum trang_thai_boc_thuoc {
+  dang_chuan_bi
+  da_hoan_tat
+  da_huy
+}
+
+enum trang_thai_don_thuoc {
+  nhap
+  da_ke
+  da_boc
+  da_huy
+}
+
+enum trang_thai_hoa_don {
+  nhap
+  da_phat_hanh
+  thanh_toan_mot_phan
+  da_thanh_toan
+  da_huy
+  da_hoan_tien
+}
+
+enum trang_thai_lan_kham {
+  dang_cho
+  dang_kham
+  da_hoan_tat
+  da_huy
+}
+
+enum trang_thai_lich_hen {
+  da_dat
+  da_xac_nhan
+  da_den
+  da_hoan_tat
+  da_huy
+  khong_den
 }
