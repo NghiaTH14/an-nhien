@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Card, Form, Input, Select, Button, Typography, Space } from 'antd';
+import { Card, Form, Input, Button, Typography, Space, message } from 'antd';
 import { UserOutlined, LockOutlined, CheckCircleFilled } from '@ant-design/icons';
 import { useClinic } from '@/context/ClinicContext';
 import { useNavigate } from 'react-router-dom';
@@ -12,13 +12,16 @@ export const LoginPage: React.FC = () => {
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (values: any) => {
+  const handleSubmit = async (values: any) => {
     setLoading(true);
-    setTimeout(() => {
-      login(values.username || 'bs.ha', values.role || 'doctor');
-      setLoading(false);
+    try {
+      await login(values.username, values.password);
       navigate('/');
-    }, 400);
+    } catch {
+      message.error('Không thể đăng nhập. Vui lòng kiểm tra tài khoản và mật khẩu.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -80,11 +83,6 @@ export const LoginPage: React.FC = () => {
         <Form
           form={form}
           layout="vertical"
-          initialValues={{
-            username: 'bs.ha',
-            password: '123',
-            role: 'doctor',
-          }}
           onFinish={handleSubmit}
         >
           <Form.Item
@@ -113,20 +111,6 @@ export const LoginPage: React.FC = () => {
             />
           </Form.Item>
 
-          <Form.Item
-            name="role"
-            label={<span style={{ fontSize: 12, fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>Vai trò phân quyền</span>}
-          >
-            <Select
-              size="large"
-              style={{ width: '100%' }}
-              options={[
-                { value: 'doctor', label: 'Bác sĩ YHCT / Lương y' },
-                { value: 'receptionist', label: 'Lễ tân / Thu ngân' },
-              ]}
-            />
-          </Form.Item>
-
           <div
             style={{
               backgroundColor: '#ecfdf5',
@@ -142,7 +126,7 @@ export const LoginPage: React.FC = () => {
               <CheckCircleFilled style={{ color: '#059669', marginTop: 2 }} />
               <div>
                 <div style={{ fontWeight: 600 }}>Hướng dẫn:</div>
-                <div>Nhấn trực tiếp nút bên dưới để vào hệ thống thử nghiệm.</div>
+                <div>Đăng nhập bằng tài khoản nhân viên được cấp.</div>
               </div>
             </Space>
           </div>

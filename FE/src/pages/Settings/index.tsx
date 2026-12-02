@@ -72,7 +72,7 @@ export const SettingsPage: React.FC = () => {
       render: (val) => <Tag color="cyan">{val}</Tag>,
     },
     {
-      title: 'Chi tiết thao tác (nhat_ky_thay_doi)',
+      title: 'Chi tiết thao tác',
       dataIndex: 'detail',
       key: 'detail',
     },
@@ -94,7 +94,7 @@ export const SettingsPage: React.FC = () => {
               Thiết Lập Cơ Sở & Nhật Ký Hệ Thống
             </Title>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              Cấu hình thông tin cơ sở phòng khám (phong_kham) và theo dõi nhật ký thay đổi (nhat_ky_thay_doi)
+              Cấu hình thông tin cơ sở phòng khám và theo dõi nhật ký thay đổi
             </Text>
           </div>
 

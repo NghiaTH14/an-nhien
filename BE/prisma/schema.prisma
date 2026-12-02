@@ -288,12 +288,37 @@ model lan_kham {
   don_thuoc      don_thuoc[]
   ho_so_lam_sang ho_so_lam_sang?
   hoa_don        hoa_don?
+  chi_dinh_thu_thuat chi_dinh_thu_thuat[]
   benh_nhan      benh_nhan           @relation(fields: [benh_nhan_id], references: [benh_nhan_id], onDelete: NoAction, onUpdate: NoAction)
   lich_hen       lich_hen?           @relation(fields: [lich_hen_id], references: [lich_hen_id], onDelete: NoAction, onUpdate: NoAction)
   nhan_vien      nhan_vien?          @relation(fields: [nhan_vien_id], references: [nhan_vien_id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([benh_nhan_id, so_lan_kham])
   @@index([benh_nhan_id, tao_luc(sort: Desc)], map: "chi_muc_lan_kham_benh_nhan")
+}
+
+model thu_thuat {
+  thu_thuat_id   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ma_thu_thuat   String   @unique @db.VarChar(50)
+  ten_thu_thuat  String   @db.VarChar(255)
+  don_gia        Decimal  @default(0) @db.Decimal(14, 2)
+  mo_ta          String?
+  dang_hoat_dong Boolean  @default(true)
+  chi_dinh       chi_dinh_thu_thuat[]
+}
+
+model chi_dinh_thu_thuat {
+  chi_dinh_thu_thuat_id String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  lan_kham_id           String   @db.Uuid
+  thu_thuat_id          String   @db.Uuid
+  so_luong              Decimal  @default(1) @db.Decimal(12, 3)
+  don_gia               Decimal  @db.Decimal(14, 2)
+  ghi_chu               String?
+  tao_luc               DateTime @default(now()) @db.Timestamptz(6)
+  lan_kham              lan_kham @relation(fields: [lan_kham_id], references: [lan_kham_id], onDelete: Cascade, onUpdate: NoAction)
+  thu_thuat             thu_thuat @relation(fields: [thu_thuat_id], references: [thu_thuat_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([lan_kham_id])
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.

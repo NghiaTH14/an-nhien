@@ -46,7 +46,6 @@ export const DispensaryPage: React.FC = () => {
       render: (_, r) => (
         <div>
           <span style={{ fontWeight: 700, color: '#0f172a' }}>{r.patientName}</span>
-          <span style={{ fontSize: 11, color: '#64748b', marginLeft: 6 }}>({r.patientId})</span>
         </div>
       ),
     },
@@ -152,7 +151,7 @@ export const DispensaryPage: React.FC = () => {
           >
             <div>
               <Title level={4} style={{ margin: 0, color: '#0f172a' }}>
-                Phòng Bốc Thuốc & Sắc Thuốc Đông Y (phieu_boc_thuoc)
+                Phòng Bốc Thuốc & Sắc Thuốc Đông Y
               </Title>
               <Text type="secondary" style={{ fontSize: 12 }}>
                 Quy trình cân bốc dược liệu, kiểm tra thang thuốc và in nhãn hướng dẫn sắc
@@ -245,8 +244,7 @@ export const DispensaryPage: React.FC = () => {
               icon={<CheckCircleOutlined />}
               onClick={() => {
                 if (selectedOrder) {
-                  updateDispensingStatus(selectedOrder.id, 'DA_BOC');
-                  setSelectedOrder({ ...selectedOrder, status: 'DA_BOC' });
+                  if (updateDispensingStatus(selectedOrder.id, 'DA_BOC')) setSelectedOrder({ ...selectedOrder, status: 'DA_BOC' });
                 }
               }}
               style={{ backgroundColor: '#10b981', borderColor: '#10b981' }}
@@ -261,7 +259,7 @@ export const DispensaryPage: React.FC = () => {
           <div>
             <Descriptions bordered size="small" column={2} style={{ marginBottom: 16 }}>
               <Descriptions.Item label="Bệnh nhân">
-                <b>{selectedOrder.patientName}</b> ({selectedOrder.patientId})
+                <b>{selectedOrder.patientName}</b>
               </Descriptions.Item>
               <Descriptions.Item label="Bác sĩ kê">{selectedOrder.doctorName}</Descriptions.Item>
               <Descriptions.Item label="Số lượng thang">
@@ -298,8 +296,7 @@ export const DispensaryPage: React.FC = () => {
                         checked={item.checked}
                         onChange={() => {
                           toggleDispensingItemCheck(selectedOrder.id, index);
-                          const updatedItems = [...selectedOrder.items];
-                          updatedItems[index].checked = !updatedItems[index].checked;
+                          const updatedItems = selectedOrder.items.map((entry, entryIndex) => entryIndex === index ? { ...entry, checked: !entry.checked } : entry);
                           setSelectedOrder({ ...selectedOrder, items: updatedItems });
                         }}
                       />

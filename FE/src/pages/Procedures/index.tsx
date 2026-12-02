@@ -1,24 +1,34 @@
 import React, { useState } from 'react';
-import { Card, Button, Input, Modal, Form, Typography, Space, Row, Col, Tag } from 'antd';
-import { PlusOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { Card, Button, Input, Modal, Form, Typography, Space, Row, Col, Tag, Popconfirm } from 'antd';
+import { PlusOutlined, ThunderboltOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
 import { useClinic } from '@/context/ClinicContext';
 
 const { Title, Text } = Typography;
 
 export const ProceduresPage: React.FC = () => {
-  const { procedures, addProcedure } = useClinic();
+  const { procedures, addProcedure, updateProcedure, deleteProcedure } = useClinic();
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [form] = Form.useForm();
 
   const handleCreate = (values: any) => {
-    addProcedure({
+    const procedure = {
       code: values.code,
       name: values.name,
       price: Number(values.price),
       desc: values.desc,
-    });
+    };
+    if (editingId) updateProcedure(editingId, procedure);
+    else addProcedure(procedure);
     setIsModalOpen(false);
+    setEditingId(null);
     form.resetFields();
+  };
+
+  const openEdit = (procedure: any) => {
+    setEditingId(procedure.id);
+    form.setFieldsValue(procedure);
+    setIsModalOpen(true);
   };
 
   return (
@@ -110,6 +120,14 @@ export const ProceduresPage: React.FC = () => {
                   <span style={{ fontSize: 15, fontWeight: 700, color: '#059669' }}>
                     {Number(p.price ?? 0).toLocaleString()} VNĐ
                   </span>
+                  <div style={{ marginTop: 6 }}>
+                    <Space size="small">
+                      <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(p)}>Sửa</Button>
+                      <Popconfirm title="Xóa thủ thuật này?" onConfirm={() => deleteProcedure(p.id)} okText="Xóa" cancelText="Hủy">
+                        <Button danger size="small" icon={<DeleteOutlined />}>Xóa</Button>
+                      </Popconfirm>
+                    </Space>
+                  </div>
                 </div>
               </div>
             ))}
@@ -119,7 +137,7 @@ export const ProceduresPage: React.FC = () => {
 
       {/* Modal: Thêm thủ thuật */}
       <Modal
-        title="Thêm thủ thuật mới"
+        title={editingId ? 'Cập nhật thủ thuật' : 'Thêm thủ thuật mới'}
         open={isModalOpen}
         onCancel={() => setIsModalOpen(false)}
         footer={null}

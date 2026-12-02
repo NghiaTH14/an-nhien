@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Layout, Menu, Avatar, Space, Tag, Button, Typography, Badge } from 'antd';
 import type { MenuProps } from 'antd';
 import {
@@ -11,6 +11,7 @@ import {
   PieChartOutlined,
   IdcardOutlined,
   SettingOutlined,
+  ReadOutlined,
   LogoutOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -27,13 +28,20 @@ export const MainLayout: React.FC = () => {
   const location = useLocation();
   const { currentUser, logout, dispensingOrders, invoices, appointments } = useClinic();
 
+  useEffect(() => {
+    if (!currentUser) navigate('/login', { replace: true });
+  }, [currentUser, navigate]);
+
+  if (!currentUser) return null;
+
   const pendingDispense = dispensingOrders.filter((d) => d.status === 'CHO_BOC').length;
   const pendingInvoices = invoices.filter((i) => i.status === 'CHUA_THANH_TOAN').length;
   const waitingAppointments = appointments.filter((a) => a.status === 'CHO_KHAM').length;
+  const isAdmin = currentUser.role === 'admin';
 
   const menuItems: MenuItem[] = [
     {
-      type: 'group',
+      type: 'group' as const,
       label: <span style={{ color: '#6ee7b7', fontSize: 11, fontWeight: 700, letterSpacing: '0.05em' }}>TIẾP ĐÓN & KHÁM BỆNH</span>,
       children: [
         {
@@ -41,7 +49,7 @@ export const MainLayout: React.FC = () => {
           icon: <CalendarOutlined style={{ fontSize: 15 }} />,
           label: (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>Lịch hẹn & Tiếp đón</span>
+              <span>Lịch hẹn</span>
               {waitingAppointments > 0 && (
                 <Badge count={waitingAppointments} size="small" style={{ backgroundColor: '#f59e0b' }} />
               )}
@@ -53,22 +61,12 @@ export const MainLayout: React.FC = () => {
           icon: <TeamOutlined style={{ fontSize: 15 }} />,
           label: 'Khám bệnh & Bệnh nhân',
         },
-        {
-          key: '/procedures',
-          icon: <ThunderboltOutlined style={{ fontSize: 15 }} />,
-          label: 'Danh mục Thủ thuật',
-        },
       ],
     },
     {
       type: 'group',
       label: <span style={{ color: '#6ee7b7', fontSize: 11, fontWeight: 700, letterSpacing: '0.05em' }}>DƯỢC LIỆU & BỐC THUỐC</span>,
       children: [
-        {
-          key: '/inventory',
-          icon: <MedicineBoxOutlined style={{ fontSize: 15 }} />,
-          label: 'Kho Dược & Nhập kho',
-        },
         {
           key: '/dispensary',
           icon: <ExperimentOutlined style={{ fontSize: 15 }} />,
@@ -99,21 +97,36 @@ export const MainLayout: React.FC = () => {
             </div>
           ),
         },
-        {
-          key: '/reports',
-          icon: <PieChartOutlined style={{ fontSize: 15 }} />,
-          label: 'Thống kê & Báo cáo',
-        },
       ],
     },
-    {
-      type: 'group',
+    ...(isAdmin ? [{
+      type: 'group' as const,
       label: <span style={{ color: '#6ee7b7', fontSize: 11, fontWeight: 700, letterSpacing: '0.05em' }}>QUẢN TRỊ HỆ THỐNG</span>,
       children: [
         {
           key: '/staff',
           icon: <IdcardOutlined style={{ fontSize: 15 }} />,
-          label: 'Nhân viên & Bác sĩ',
+          label: 'Quản lý nhân viên',
+        },
+        {
+          key: '/procedures',
+          icon: <ThunderboltOutlined style={{ fontSize: 15 }} />,
+          label: 'Danh mục thủ thuật',
+        },
+        {
+          key: '/preset-formulas',
+          icon: <ReadOutlined style={{ fontSize: 15 }} />,
+          label: 'Bài thuốc mẫu',
+        },
+        {
+          key: '/inventory',
+          icon: <MedicineBoxOutlined style={{ fontSize: 15 }} />,
+          label: 'Quản lý kho Dược',
+        },
+        {
+          key: '/reports',
+          icon: <PieChartOutlined style={{ fontSize: 15 }} />,
+          label: 'Báo cáo thống kê',
         },
         {
           key: '/settings',
@@ -121,7 +134,7 @@ export const MainLayout: React.FC = () => {
           label: 'Thiết lập & Nhật ký',
         },
       ],
-    },
+    }] : []),
   ];
 
   const currentPath = location.pathname === '/' ? '/patients' : location.pathname;

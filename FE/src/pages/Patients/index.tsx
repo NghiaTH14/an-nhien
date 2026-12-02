@@ -29,14 +29,18 @@ import {
   CheckCircleOutlined,
 } from '@ant-design/icons';
 import { useClinic } from '@/context/ClinicContext';
+import type { PreviousVisit } from '@/types';
 
 export const PatientsPage: React.FC = () => {
   const {
+    currentUser,
     patients,
     activePatientId,
     selectPatient,
     addPatient,
+    updatePatient,
     deletePatient,
+    claimPatient,
     updatePatientExamination,
     procedures,
     addPatientProcedure,
@@ -49,21 +53,38 @@ export const PatientsPage: React.FC = () => {
     finalizePrescription,
   } = useClinic();
 
+  const canExamine = currentUser?.role === 'doctor';
+
   const [searchText, setSearchText] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [activeSubTab, setActiveSubTab] = useState('vitals');
+  const [activeSubTab, setActiveSubTab] = useState(canExamine ? 'vitals' : 'timeline');
 
   // Examination form
   const [examForm] = Form.useForm();
   const [addPatForm] = Form.useForm();
+  const [editPatForm] = Form.useForm();
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
   // Procedure and Medicine selection form
   const [selectedProcId, setSelectedProcId] = useState<string>('');
   const [selectedMedId, setSelectedMedId] = useState<string>('');
   const [medQty, setMedQty] = useState<number>(10);
+  const [selectedVisit, setSelectedVisit] = useState<PreviousVisit | null>(null);
 
   const activePatient = patients.find((p) => p.id === activePatientId);
+
+  const openEditPatient = () => {
+    if (!activePatient) return;
+    editPatForm.setFieldsValue({ name: activePatient.name, phone: activePatient.phone, yob: activePatient.yob, gender: activePatient.gender, bhyt: activePatient.bhyt, address: activePatient.address, symptom: activePatient.symptom });
+    setIsEditModalOpen(true);
+  };
+
+  const handleEditPatient = async (values: any) => {
+    if (!activePatient) return;
+    await updatePatient(activePatient.id, { name: values.name, phone: values.phone, yob: Number(values.yob), gender: values.gender, bhyt: values.bhyt, address: values.address, symptom: values.symptom });
+    setIsEditModalOpen(false);
+  };
 
   // Sync exam form when active patient changes
   useEffect(() => {
@@ -83,6 +104,10 @@ export const PatientsPage: React.FC = () => {
   }, [activePatient, examForm]);
 
   useEffect(() => {
+    if (!canExamine && activeSubTab !== 'timeline') setActiveSubTab('timeline');
+  }, [canExamine, activeSubTab]);
+
+  useEffect(() => {
     if (procedures.length > 0 && !selectedProcId) {
       setSelectedProcId(procedures[0].id);
     }
@@ -97,8 +122,13 @@ export const PatientsPage: React.FC = () => {
       p.name.toLowerCase().includes(searchText.toLowerCase()) ||
       p.id.toLowerCase().includes(searchText.toLowerCase()) ||
       p.phone.includes(searchText);
-    const matchStatus = filterStatus === 'all' || p.status === filterStatus;
-    return matchText && matchStatus;
+    const matchStatus = p.status === 'Chờ khám' || p.status === 'Đang khám';
+    const selectedStatus = filterStatus === 'all' || p.status === filterStatus;
+    return matchText && matchStatus && selectedStatus;
+  }).sort((a, b) => {
+    const aTime = a.queueTime ? new Date(a.queueTime).getTime() : Number.MAX_SAFE_INTEGER;
+    const bTime = b.queueTime ? new Date(b.queueTime).getTime() : Number.MAX_SAFE_INTEGER;
+    return aTime - bTime;
   });
 
   const handleSaveExam = (values: any) => {
@@ -190,7 +220,7 @@ export const PatientsPage: React.FC = () => {
         {/* Search & Status Filter */}
         <div style={{ padding: '12px 16px', borderBottom: '1px solid #f1f5f9', backgroundColor: '#f8fafc' }}>
           <Input
-            placeholder="Tìm theo tên, mã BN, SĐT..."
+            placeholder="Tìm theo tên, SĐT..."
             prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
@@ -208,7 +238,6 @@ export const PatientsPage: React.FC = () => {
               { value: 'all', label: 'Tất cả trạng thái' },
               { value: 'Đang khám', label: '🟢 Đang khám' },
               { value: 'Chờ khám', label: '🟡 Chờ khám' },
-              { value: 'Đã khám', label: '⚪ Đã khám xong' },
             ]}
           />
         </div>
@@ -216,7 +245,7 @@ export const PatientsPage: React.FC = () => {
         {/* Scrollable Patient Card List */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px' }}>
           {filteredPatients.length === 0 ? (
-            <Empty description="Không tìm thấy bệnh nhân" style={{ marginTop: 40 }} />
+            <Empty description={patients.length === 0 ? 'Không còn bệnh nhân nào' : 'Không tìm thấy bệnh nhân phù hợp'} style={{ marginTop: 40 }} />
           ) : (
             filteredPatients.map((pat) => {
               const isSelected = pat.id === activePatientId;
@@ -267,12 +296,26 @@ export const PatientsPage: React.FC = () => {
                     </Tag>
                   </div>
 
-                  <div style={{ fontSize: 11, color: '#475569', display: 'flex', justifyContent: 'space-between' }}>
-                    <span>
-                      Mã: <b>{pat.id}</b>
-                    </span>
-                    <span>SĐT: {pat.phone}</span>
+                  <div style={{ fontSize: 11, color: '#475569', display: 'flex', justifyContent: 'flex-end' }}>
+                    <span>SĐT: {pat.phone} · Đã khám: {pat.visitCount || 0} lần</span>
                   </div>
+
+                  {canExamine && pat.status === 'Chờ khám' && (
+                    <Button
+                      type="primary"
+                      size="small"
+                      block
+                      icon={<CheckCircleOutlined />}
+                      disabled={!pat.visitId}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void claimPatient(pat.id);
+                      }}
+                      style={{ marginTop: 8, backgroundColor: '#059669', borderColor: '#059669' }}
+                    >
+                      {pat.visitId ? 'Tiếp nhận bệnh nhân' : 'Chưa vào hàng đợi'}
+                    </Button>
+                  )}
 
                   {pat.symptom && (
                     <div
@@ -296,6 +339,21 @@ export const PatientsPage: React.FC = () => {
       </div>
 
       {/* Right Column: Patient Detail & Examination Area (flex-1) */}
+      {!canExamine && activePatient && (
+        <div style={{ flex: 1, padding: 24, backgroundColor: '#f8fafc' }}>
+          <Card title="Thông tin bệnh nhân" bordered={false}>
+            <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+              <div><b>Họ tên:</b> {activePatient.name}</div>
+              <div><b>Số điện thoại:</b> {activePatient.phone}</div>
+              <div><b>Năm sinh:</b> {activePatient.yob || 'Chưa cập nhật'}</div>
+              <div><b>Giới tính:</b> {activePatient.gender}</div>
+              <div><b>Địa chỉ:</b> {activePatient.address || 'Chưa cập nhật'}</div>
+              <Button type="primary" onClick={openEditPatient}>Chỉnh sửa thông tin</Button>
+            </Space>
+          </Card>
+        </div>
+      )}
+
       <div
         style={{
           flex: 1,
@@ -303,6 +361,7 @@ export const PatientsPage: React.FC = () => {
           flexDirection: 'column',
           backgroundColor: '#ffffff',
           overflow: 'hidden',
+          ...(canExamine ? {} : { display: 'none' }),
         }}
       >
         {!activePatient ? (
@@ -315,7 +374,7 @@ export const PatientsPage: React.FC = () => {
               backgroundColor: '#f8fafc',
             }}
           >
-            <Empty description="Vui lòng chọn một bệnh nhân từ danh sách bên trái để bắt đầu khám bệnh" />
+            <Empty description={canExamine ? (patients.some((item) => item.status === 'Chờ khám') ? 'Mời bệnh nhân tiếp theo' : 'Không còn bệnh nhân nào đang chờ khám') : 'Vui lòng chọn bệnh nhân để chỉnh sửa thông tin'} />
           </div>
         ) : (
           <>
@@ -353,9 +412,6 @@ export const PatientsPage: React.FC = () => {
                       <span style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
                         {activePatient.name}
                       </span>
-                      <Tag color="cyan" style={{ borderRadius: 4 }}>
-                        {activePatient.id}
-                      </Tag>
                       <Tag color="green">{activePatient.gender}</Tag>
                       <span style={{ fontSize: 12, color: '#64748b' }}>
                         Sinh năm: {activePatient.yob} ({new Date().getFullYear() - activePatient.yob} tuổi)
@@ -405,7 +461,7 @@ export const PatientsPage: React.FC = () => {
 
             {/* Sub-tabs Navigation */}
             <div style={{ backgroundColor: '#f8fafc', padding: '0 24px', borderBottom: '1px solid #e2e8f0' }}>
-              <Tabs
+              {canExamine ? <Tabs
                 activeKey={activeSubTab}
                 onChange={setActiveSubTab}
                 items={[
@@ -446,7 +502,7 @@ export const PatientsPage: React.FC = () => {
                     ),
                   },
                 ]}
-              />
+              /> : <div style={{ padding: '12px 0', color: '#64748b', fontSize: 13 }}>Lễ tân chỉ xem hồ sơ và lịch sử khám; phần khám lâm sàng thuộc bác sĩ.</div>}
             </div>
 
             {/* Sub-tab Content (Scrollable) */}
@@ -454,6 +510,17 @@ export const PatientsPage: React.FC = () => {
               {/* TAB 1: VITALS & TU CHAN */}
               {activeSubTab === 'vitals' && (
                 <Form form={examForm} layout="vertical" onFinish={handleSaveExam} style={{ maxWidth: 860, margin: '0 auto' }}>
+                  <Card title="Thông tin bệnh nhân" bordered={false} style={{ marginBottom: 16, borderRadius: 12 }}>
+                    <Row gutter={16}>
+                      <Col span={12}><Form.Item label="Họ và tên"><Input value={activePatient.name} readOnly /></Form.Item></Col>
+                      <Col span={12}><Form.Item label="Số điện thoại"><Input value={activePatient.phone} readOnly /></Form.Item></Col>
+                      <Col span={8}><Form.Item label="Năm sinh"><Input value={activePatient.yob || ''} readOnly /></Form.Item></Col>
+                      <Col span={8}><Form.Item label="Giới tính"><Input value={activePatient.gender} readOnly /></Form.Item></Col>
+                      <Col span={8}><Form.Item label="Địa chỉ"><Input value={activePatient.address || 'Chưa cập nhật'} readOnly /></Form.Item></Col>
+                    </Row>
+                    <Button onClick={openEditPatient}>Chỉnh sửa thông tin bệnh nhân</Button>
+                  </Card>
+
                   {/* Card 1: Sinh hiệu */}
                   <Card
                     title={
@@ -702,7 +769,7 @@ export const PatientsPage: React.FC = () => {
                     {/* Preset formula selector */}
                     <div style={{ marginBottom: 16, padding: '12px 14px', backgroundColor: '#ecfdf5', borderRadius: 8, border: '1px solid #a7f3d0' }}>
                       <div style={{ fontSize: 12, fontWeight: 700, color: '#064e3b', marginBottom: 6 }}>
-                        💡 Chọn nhanh Bài thuốc cổ phương mẫu (bai_thuoc_mau):
+                        💡 Chọn nhanh Bài thuốc cổ phương mẫu:
                       </div>
                       <Select
                         placeholder="Chọn bài thuốc cổ phương để nạp nhanh công thức..."
@@ -869,7 +936,7 @@ export const PatientsPage: React.FC = () => {
                   >
                     <Timeline
                       mode="left"
-                      items={activePatient.timeline.map((entry) => ({
+                      items={activePatient.timeline.map((entry, index) => ({
                         color: 'green',
                         children: (
                           <div style={{ marginBottom: 12 }}>
@@ -882,6 +949,11 @@ export const PatientsPage: React.FC = () => {
                             <div style={{ color: '#475569', fontSize: 12, lineHeight: 1.6 }}>
                               {entry.summary}
                             </div>
+                            {activePatient.visitHistory?.[index] && (
+                              <Button type="link" size="small" style={{ padding: 0, marginTop: 4 }} onClick={() => setSelectedVisit(activePatient.visitHistory![index])}>
+                                Xem chi tiết lần khám
+                              </Button>
+                            )}
                           </div>
                         ),
                       }))}
@@ -984,6 +1056,40 @@ export const PatientsPage: React.FC = () => {
               Tiếp nhận & Mở hồ sơ
             </Button>
           </div>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="Chi tiết lần khám & điều trị"
+        open={Boolean(selectedVisit)}
+        onCancel={() => setSelectedVisit(null)}
+        footer={<Button onClick={() => setSelectedVisit(null)}>Đóng</Button>}
+      >
+        {selectedVisit && (
+          <Space direction="vertical" style={{ width: '100%' }} size="middle">
+            <div><b>Thời gian:</b> {selectedVisit.date}</div>
+            <div><b>Bác sĩ:</b> {selectedVisit.doctor}</div>
+            <div><b>Lý do khám:</b> {selectedVisit.reason || 'Chưa ghi nhận'}</div>
+            <div><b>Chẩn đoán:</b> {selectedVisit.diagnosis || 'Chưa ghi nhận'}</div>
+            <div><b>Thủ thuật:</b> {selectedVisit.procedures?.length ? selectedVisit.procedures.join(', ') : 'Không có'}</div>
+            <div><b>Số dược liệu kê:</b> {selectedVisit.prescriptionCount}</div>
+            <div><b>Sinh hiệu:</b> {selectedVisit.vitals ? `Nhiệt độ ${selectedVisit.vitals.temp || '-'}°C, HA ${selectedVisit.vitals.bp || '-'}, mạch ${selectedVisit.vitals.pulse || '-'}, cân nặng ${selectedVisit.vitals.weight || '-'} kg` : 'Chưa ghi nhận'}</div>
+          </Space>
+        )}
+      </Modal>
+
+      <Modal title="Chỉnh sửa thông tin bệnh nhân" open={isEditModalOpen} onCancel={() => setIsEditModalOpen(false)} footer={null}>
+        <Form form={editPatForm} layout="vertical" onFinish={handleEditPatient}>
+          <Form.Item name="name" label="Họ và tên" rules={[{ required: true, message: 'Nhập họ và tên' }]}><Input /></Form.Item>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="phone" label="Số điện thoại" rules={[{ required: true, message: 'Nhập số điện thoại' }]}><Input /></Form.Item></Col>
+            <Col span={12}><Form.Item name="yob" label="Năm sinh"><Input type="number" /></Form.Item></Col>
+          </Row>
+          <Form.Item name="gender" label="Giới tính"><Select options={[{ value: 'Nam', label: 'Nam' }, { value: 'Nữ', label: 'Nữ' }, { value: 'Khác', label: 'Khác' }]} /></Form.Item>
+          <Form.Item name="bhyt" label="Mã số thẻ BHYT (nếu có)"><Input /></Form.Item>
+          <Form.Item name="address" label="Địa chỉ"><Input.TextArea rows={2} /></Form.Item>
+          <Form.Item name="symptom" label="Lý do khám / Triệu chứng ban đầu"><Input.TextArea rows={2} /></Form.Item>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}><Button onClick={() => setIsEditModalOpen(false)}>Hủy</Button><Button type="primary" htmlType="submit">Lưu thay đổi</Button></div>
         </Form>
       </Modal>
     </div>
