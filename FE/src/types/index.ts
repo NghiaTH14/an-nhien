@@ -43,8 +43,22 @@ export interface TimelineEntry {
   summary: string;
 }
 
+export interface PreviousVisit {
+  id: string;
+  date: string;
+  doctor: string;
+  diagnosis?: string;
+  procedures?: string[];
+  prescriptionCount: number;
+  vitals?: Vitals;
+  reason?: string;
+}
+
 export interface Patient {
   id: string;
+  visitId?: string;
+  visitCount?: number;
+  queueTime?: string;
   name: string;
   yob: number;
   gender: 'Nam' | 'Nữ' | 'Khác';
@@ -62,6 +76,7 @@ export interface Patient {
   packs?: number; // Số thang thuốc (mặc định 5 hoặc 7 thang)
   concoctionGuide?: string; // Cách sắc và uống thuốc
   timeline: TimelineEntry[];
+  visitHistory?: PreviousVisit[];
 }
 
 export interface Procedure {
@@ -95,6 +110,25 @@ export interface MedicineLot {
   quantity: number;
   unit: string;
   status: 'VALID' | 'WARNING' | 'EXPIRED';
+  receiptId?: string;
+}
+
+export interface StockInItem {
+  medicineId: string;
+  lotNumber: string;
+  expDate: string;
+  quantity: number;
+  costPrice: number;
+}
+
+export interface StockMovement {
+  id: string;
+  date: string;
+  type: 'IN' | 'OUT';
+  reference: string;
+  medicineName: string;
+  lotNumber: string;
+  quantity: number;
 }
 
 export interface StockInReceipt {
@@ -106,6 +140,8 @@ export interface StockInReceipt {
   itemsCount: number;
   createdByName: string;
   note?: string;
+  status?: 'DRAFT' | 'POSTED' | 'LEGACY';
+  items?: StockInItem[];
 }
 
 export interface PresetFormula {
@@ -214,7 +250,9 @@ export interface RecentActivity {
 export interface AppUser {
   username: string;
   name: string;
-  role: 'doctor' | 'receptionist';
+  role: 'doctor' | 'receptionist' | 'admin' | 'pharmacist';
+  roles?: string[];
+  staffId?: string | null;
 }
 
 // ERD Compatibility Types

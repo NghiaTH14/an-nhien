@@ -4,6 +4,7 @@ import {
   Procedure,
   Medicine,
   MedicineLot,
+  StockMovement,
   StockInReceipt,
   PresetFormula,
   DispensingOrder,
@@ -16,8 +17,11 @@ import {
   AppUser,
   Vitals,
   TuChan,
+  TimelineEntry,
+  PreviousVisit,
 } from '@/types';
 import { message } from 'antd';
+import apiClient from '@/services/apiClient';
 
 // Mock Initial Data matching ERP/ERD
 const initialPatients: Patient[] = [
@@ -266,41 +270,135 @@ const initialAuditLogs: AuditLog[] = [
   { id: '3', timestamp: '2026-11-29 09:15:00', userName: 'Lê Thị Thu Thảo', action: 'TIẾP ĐÓN', target: 'BN024', detail: 'Tiếp nhận bệnh nhân mới đăng ký khám BHYT' },
 ];
 
+const mapApiPatient = (item: any): Patient => ({
+  id: item.benh_nhan_id,
+  visitId: item.lan_kham?.[0]?.lan_kham_id,
+  visitCount: item.so_lan_kham ?? item.lan_kham?.length ?? 0,
+  queueTime: item.lan_kham?.[0]?.tao_luc,
+  name: item.ho_ten,
+  yob: item.ngay_sinh ? new Date(item.ngay_sinh).getFullYear() : 0,
+  gender: item.gioi_tinh === 'Nữ' ? 'Nữ' : item.gioi_tinh === 'Khác' ? 'Khác' : 'Nam',
+  phone: item.so_dien_thoai || '',
+  bhyt: item.so_dinh_danh || '',
+  address: item.dia_chi || '',
+  status: item.lan_kham?.[0]?.trang_thai === 'dang_kham' ? 'Đang khám' : item.lan_kham?.[0]?.trang_thai === 'dang_cho' ? 'Chờ khám' : 'Đã khám',
+  symptom: item.ghi_chu_di_ung || '',
+  vitals: {},
+  tuChan: {},
+  diagnosis: '',
+  procedures: [],
+  prescription: [],
+  timeline: [],
+});
+
+const sortQueue = (items: Patient[]) => [...items].sort((a, b) => {
+  const aTime = a.queueTime ? new Date(a.queueTime).getTime() : Number.MAX_SAFE_INTEGER;
+  const bTime = b.queueTime ? new Date(b.queueTime).getTime() : Number.MAX_SAFE_INTEGER;
+  return aTime - bTime;
+});
+
+const mapApiAppointment = (item: any): Appointment => {
+  const start = new Date(item.bat_dau_luc);
+  const visitStatus = item.lan_kham?.trang_thai;
+  const status: Appointment['status'] = visitStatus === 'dang_kham' || item.trang_thai === 'da_den'
+    ? 'DANG_KHAM'
+    : item.trang_thai === 'da_hoan_tat' ? 'HOAN_THANH' : item.trang_thai === 'da_huy' || item.trang_thai === 'khong_den' ? 'DA_HUY' : 'CHO_KHAM';
+  return {
+    id: item.lich_hen_id,
+    code: `LH-${item.lich_hen_id.slice(0, 8).toUpperCase()}`,
+    patientName: item.benh_nhan?.ho_ten || 'Chưa có tên',
+    phone: item.benh_nhan?.so_dien_thoai || '',
+    doctorId: item.nhan_vien_id || '',
+    doctorName: item.nhan_vien?.ho_ten || 'Chưa phân công',
+    date: start.toISOString().slice(0, 10),
+    time: start.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+    reason: item.ly_do_kham || '',
+    status,
+  };
+};
+
+const mapVisitTimeline = (visits: any[]): TimelineEntry[] => visits.map((visit) => {
+  const record = visit.ho_so_lam_sang;
+  const prescription = visit.don_thuoc?.[0];
+  const procedures = visit.chi_dinh_thu_thuat?.map((item: any) => item.thu_thuat?.ten_thu_thuat).filter(Boolean).join(', ');
+  const diagnosis = record?.chan_doan_y_hoc_co_truyen || record?.chan_doan_y_hoc_hien_dai;
+  return {
+    date: new Date(visit.tao_luc).toLocaleString('vi-VN'),
+    doctor: visit.nhan_vien?.ho_ten || 'Chưa phân công',
+    summary: [
+      diagnosis ? `Chẩn đoán: ${diagnosis}` : 'Có lần khám tại phòng khám',
+      procedures ? `Thủ thuật: ${procedures}` : '',
+      prescription ? `Đã kê đơn ${prescription.chi_tiet_don_thuoc?.length || 0} dược liệu` : '',
+    ].filter(Boolean).join('. '),
+  };
+});
+
+const mapPreviousVisits = (visits: any[]): PreviousVisit[] => visits.map((visit) => ({
+  id: visit.lan_kham_id,
+  date: new Date(visit.tao_luc).toLocaleString('vi-VN'),
+  doctor: visit.nhan_vien?.ho_ten || 'Chưa phân công',
+  diagnosis: visit.ho_so_lam_sang?.chan_doan_y_hoc_co_truyen || visit.ho_so_lam_sang?.chan_doan_y_hoc_hien_dai,
+  procedures: visit.chi_dinh_thu_thuat?.map((item: any) => item.thu_thuat?.ten_thu_thuat).filter(Boolean),
+  prescriptionCount: visit.don_thuoc?.[0]?.chi_tiet_don_thuoc?.length || 0,
+  reason: visit.ho_so_lam_sang?.ly_do_kham,
+  vitals: visit.ho_so_lam_sang?.chi_so_sinh_ton?.[0] ? {
+    temp: String(visit.ho_so_lam_sang.chi_so_sinh_ton[0].nhiet_do ?? ''),
+    bp: `${visit.ho_so_lam_sang.chi_so_sinh_ton[0].huyet_ap_tam_thu ?? ''}/${visit.ho_so_lam_sang.chi_so_sinh_ton[0].huyet_ap_tam_truong ?? ''}`,
+    pulse: String(visit.ho_so_lam_sang.chi_so_sinh_ton[0].nhip_tim ?? ''),
+    weight: String(visit.ho_so_lam_sang.chi_so_sinh_ton[0].can_nang_kg ?? ''),
+  } : undefined,
+}));
+
 interface ClinicContextType {
   currentUser: AppUser | null;
-  login: (username: string, role: 'doctor' | 'receptionist') => void;
+  login: (username: string, password: string) => Promise<void>;
   logout: () => void;
   patients: Patient[];
   activePatientId: string | null;
   selectPatient: (id: string) => void;
-  addPatient: (data: Partial<Patient>) => void;
-  deletePatient: (id: string) => void;
-  updatePatientExamination: (id: string, vitals: Vitals, tuChan: TuChan, diagnosis: string, packs?: number, guide?: string) => void;
+  addPatient: (data: Partial<Patient>) => Promise<void>;
+  updatePatient: (id: string, data: Partial<Patient>) => Promise<void>;
+  deletePatient: (id: string) => Promise<void>;
+  claimPatient: (patientId: string) => Promise<void>;
+  updatePatientExamination: (id: string, vitals: Vitals, tuChan: TuChan, diagnosis: string, packs?: number, guide?: string) => Promise<void>;
   addPatientProcedure: (patientId: string, procedureId: string) => void;
   removePatientProcedure: (patientId: string, index: number) => void;
   addPatientPrescription: (patientId: string, medicineId: string, qty: number) => void;
   applyPresetFormula: (patientId: string, formulaId: string) => void;
   removePatientPrescription: (patientId: string, index: number) => void;
-  finalizePrescription: (patientId: string) => void;
+  finalizePrescription: (patientId: string) => Promise<void>;
   procedures: Procedure[];
   addProcedure: (proc: Omit<Procedure, 'id'>) => void;
+  updateProcedure: (id: string, proc: Omit<Procedure, 'id'>) => void;
+  deleteProcedure: (id: string) => void;
   medicines: Medicine[];
   addMedicine: (med: Omit<Medicine, 'id'>) => void;
+  updateMedicine: (id: string, med: Omit<Medicine, 'id'>) => void;
+  deleteMedicine: (id: string) => void;
   medicineLots: MedicineLot[];
+  stockMovements: StockMovement[];
   stockInReceipts: StockInReceipt[];
   addStockInReceipt: (receipt: Omit<StockInReceipt, 'id' | 'code'>) => void;
+  updateStockInReceipt: (id: string, receipt: Omit<StockInReceipt, 'id' | 'code'>) => void;
+  deleteStockInReceipt: (id: string) => void;
+  postStockInReceipt: (id: string) => void;
   presetFormulas: PresetFormula[];
+  addPresetFormula: (formula: Omit<PresetFormula, 'id'>) => void;
+  updatePresetFormula: (id: string, formula: Omit<PresetFormula, 'id'>) => void;
+  deletePresetFormula: (id: string) => void;
   appointments: Appointment[];
-  addAppointment: (app: Omit<Appointment, 'id' | 'code' | 'status'>) => void;
-  checkInAppointment: (appointmentId: string) => void;
+  addAppointment: (app: Omit<Appointment, 'id' | 'code' | 'status'>) => Promise<void>;
+  checkInAppointment: (appointmentId: string) => Promise<void>;
   dispensingOrders: DispensingOrder[];
-  updateDispensingStatus: (orderId: string, status: DispensingOrder['status']) => void;
+  updateDispensingStatus: (orderId: string, status: DispensingOrder['status']) => boolean;
   toggleDispensingItemCheck: (orderId: string, itemIndex: number) => void;
   invoices: Invoice[];
   payInvoice: (invoiceId: string, method: 'CASH' | 'VIETQR' | 'POS') => void;
   refundInvoice: (invoiceId: string) => void;
   staffList: Staff[];
   addStaff: (st: Omit<Staff, 'id' | 'code'>) => void;
+  updateStaff: (id: string, st: Omit<Staff, 'id' | 'code'>) => void;
+  deactivateStaff: (id: string) => void;
   clinicSettings: ClinicSetting;
   updateClinicSettings: (settings: ClinicSetting) => void;
   auditLogs: AuditLog[];
@@ -312,7 +410,7 @@ const ClinicContext = createContext<ClinicContextType | undefined>(undefined);
 export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<AppUser | null>(() => {
     const s = localStorage.getItem('anhien_current_user');
-    return s ? JSON.parse(s) : { username: 'bs.ha', name: 'Bs. Trương Văn Hà', role: 'doctor' };
+    return s ? JSON.parse(s) : null;
   });
 
   const [patients, setPatients] = useState<Patient[]>(() => {
@@ -353,9 +451,34 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   });
 
-  const [medicineLots] = useState<MedicineLot[]>(initialMedicineLots);
-  const [stockInReceipts, setStockInReceipts] = useState<StockInReceipt[]>(initialStockInReceipts);
-  const [presetFormulas] = useState<PresetFormula[]>(initialPresetFormulas);
+  const [medicineLots, setMedicineLots] = useState<MedicineLot[]>(() => {
+    try {
+      const saved = localStorage.getItem('anhien_medicine_lots');
+      if (saved) return JSON.parse(saved);
+    } catch { /* preserve initial data */ }
+    const openingLots = medicines.flatMap((medicine) => {
+      const tracked = initialMedicineLots.filter((lot) => lot.medicineId === medicine.id).reduce((sum, lot) => sum + lot.quantity, 0);
+      const remainder = Math.max(0, Number(medicine.stockQty || 0) - tracked);
+      return remainder ? [{ id: `OPEN-${medicine.id}`, lotNumber: `TON-DAU-${medicine.id}`, medicineId: medicine.id, medicineName: medicine.name, supplier: 'Tồn đầu kỳ', mfgDate: '', expDate: '', quantity: remainder, unit: medicine.unit, status: 'VALID' as const }] : [];
+    });
+    return [...initialMedicineLots, ...openingLots];
+  });
+  const [stockInReceipts, setStockInReceipts] = useState<StockInReceipt[]>(() => {
+    const s = localStorage.getItem('anhien_stock_receipts');
+    return s ? JSON.parse(s) : initialStockInReceipts;
+  });
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>(() => {
+    try { return JSON.parse(localStorage.getItem('anhien_stock_movements') || '[]'); }
+    catch { return []; }
+  });
+  const [presetFormulas, setPresetFormulas] = useState<PresetFormula[]>(() => {
+    try {
+      const saved = localStorage.getItem('anhien_preset_formulas');
+      return saved ? JSON.parse(saved) : initialPresetFormulas;
+    } catch {
+      return initialPresetFormulas;
+    }
+  });
 
   const [dispensingOrders, setDispensingOrders] = useState<DispensingOrder[]>(() => {
     const s = localStorage.getItem('anhien_dispensing');
@@ -397,7 +520,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   });
 
-  const [staffList, setStaffList] = useState<Staff[]>(initialStaff);
+  const [staffList, setStaffList] = useState<Staff[]>(() => {
+    const s = localStorage.getItem('anhien_staff');
+    return s ? JSON.parse(s) : initialStaff;
+  });
   const [clinicSettings, setClinicSettings] = useState<ClinicSetting>(initialClinicSetting);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialAuditLogs);
   const [activities, setActivities] = useState<RecentActivity[]>([]);
@@ -405,6 +531,53 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [activePatientId, setActivePatientId] = useState<string | null>(() => {
     return patients.length > 0 ? patients[0].id : null;
   });
+
+  useEffect(() => {
+    if (!currentUser) return;
+    apiClient.get('/patients').then((raw: any) => {
+      const data = raw?.data ?? raw;
+      if (Array.isArray(data)) {
+        const mapped = data.map(mapApiPatient);
+        setPatients(mapped);
+        const nextPatient = sortQueue(mapped).find((item) => item.status === 'Chờ khám')
+          ?? sortQueue(mapped).find((item) => item.status === 'Đang khám');
+        setActivePatientId(nextPatient?.id ?? null);
+      }
+    }).catch(() => undefined);
+  }, [currentUser]);
+
+  // Không giữ hồ sơ đã khám xong ở khu vực khám bệnh.
+  // Chỉ được chọn bệnh nhân đang chờ hoặc đang khám.
+  useEffect(() => {
+    if (!activePatientId) return;
+    const activePatient = patients.find((item) => item.id === activePatientId);
+    if (activePatient && (activePatient.status === 'Chờ khám' || activePatient.status === 'Đang khám')) return;
+
+    const orderedPatients = sortQueue(patients);
+    const nextPatient = orderedPatients.find((item) => item.status === 'Chờ khám')
+      ?? orderedPatients.find((item) => item.status === 'Đang khám');
+    setActivePatientId(nextPatient?.id ?? null);
+  }, [patients, activePatientId]);
+
+  useEffect(() => {
+    const selected = patients.find((item) => item.id === activePatientId);
+    if (!selected?.phone) return;
+    apiClient.get(`/patients/history/by-phone/${encodeURIComponent(selected.phone)}`).then((raw: any) => {
+      const data = (raw as any)?.data ?? raw;
+      const visits = data.lan_kham || [];
+      const timeline = mapVisitTimeline(visits);
+      const visitHistory = mapPreviousVisits(visits);
+      setPatients((prev) => prev.map((item) => item.id === selected.id ? { ...item, timeline, visitHistory, visitCount: data.so_lan_kham ?? visitHistory.length } : item));
+    }).catch(() => undefined);
+  }, [activePatientId]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    apiClient.get('/appointments').then((raw: any) => {
+      const data = raw?.data ?? raw;
+      if (Array.isArray(data)) setAppointments(data.map(mapApiAppointment));
+    }).catch(() => undefined);
+  }, [currentUser]);
 
   // LocalStorage Sync
   useEffect(() => {
@@ -422,6 +595,25 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     localStorage.setItem('anhien_invoices', JSON.stringify(invoices));
   }, [invoices]);
+
+  useEffect(() => {
+    localStorage.setItem('anhien_procedures', JSON.stringify(procedures));
+    localStorage.setItem('anhien_medicines', JSON.stringify(medicines));
+    localStorage.setItem('anhien_stock_receipts', JSON.stringify(stockInReceipts));
+    localStorage.setItem('anhien_staff', JSON.stringify(staffList));
+  }, [procedures, medicines, stockInReceipts, staffList]);
+
+  useEffect(() => {
+    localStorage.setItem('anhien_preset_formulas', JSON.stringify(presetFormulas));
+  }, [presetFormulas]);
+
+  useEffect(() => {
+    localStorage.setItem('anhien_medicine_lots', JSON.stringify(medicineLots));
+  }, [medicineLots]);
+
+  useEffect(() => {
+    localStorage.setItem('anhien_stock_movements', JSON.stringify(stockMovements));
+  }, [stockMovements]);
 
   const addAudit = (action: string, target: string, detail: string) => {
     const newLog: AuditLog = {
@@ -444,20 +636,33 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setActivities((prev) => [newAct, ...prev.slice(0, 19)]);
   };
 
-  const login = (username: string, role: 'doctor' | 'receptionist') => {
+  const login = async (username: string, password: string) => {
+    const rawResponse = await apiClient.post('/auth/login', { username, password });
+    const response = (rawResponse as any)?.data ?? rawResponse;
+    const roleCodes: string[] = response.user?.roles || [];
+    const role: AppUser['role'] = roleCodes.includes('DOCTOR')
+      ? 'doctor'
+      : roleCodes.includes('PHARMACIST')
+        ? 'pharmacist'
+        : roleCodes.includes('ADMIN')
+          ? 'admin'
+          : 'receptionist';
     const user: AppUser = {
-      username,
+      username: response.user.username,
+      name: response.user.name,
       role,
-      name: role === 'doctor' ? 'Bs. Trương Văn Hà' : 'Lê Thị Thu Thảo (Lễ tân)',
+      roles: roleCodes,
+      staffId: response.user.staffId,
     };
     setCurrentUser(user);
-    addAudit('ĐĂNG NHẬP', user.username, `Đăng nhập vào hệ thống với vai trò ${role}`);
-    message.success(`Đăng nhập thành công với vai trò ${role === 'doctor' ? 'Bác sĩ YHCT' : 'Lễ tân / Thu ngân'}`);
+    localStorage.setItem('anhien_current_user', JSON.stringify(user));
+    message.success(`Đăng nhập thành công, ${user.name}`);
   };
 
   const logout = () => {
     addAudit('ĐĂNG XUẤT', currentUser?.username || '', 'Đăng xuất khỏi hệ thống');
     setCurrentUser(null);
+    localStorage.removeItem('anhien_current_user');
     message.info('Đã đăng xuất khỏi hệ thống');
   };
 
@@ -465,42 +670,39 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setActivePatientId(id);
   };
 
-  const addPatient = (data: Partial<Patient>) => {
-    const newId = `BN0${String(patients.length + 25).padStart(2, '0')}`;
-    const newPat: Patient = {
-      id: newId,
-      name: data.name || 'Bệnh nhân mới',
-      yob: data.yob || 1990,
-      gender: data.gender || 'Nam',
-      phone: data.phone || '',
-      bhyt: data.bhyt || '',
-      address: data.address || '',
-      contact: data.contact,
-      status: 'Chờ khám',
-      symptom: data.symptom || '',
-      vitals: { bp: '', pulse: '', temp: '', weight: '', height: '', respiration: '' },
-      tuChan: { vong: '', van: '', vanAn: '', thiet: '' },
-      diagnosis: '',
-      procedures: [],
-      prescription: [],
-      packs: 5,
-      concoctionGuide: 'Sắc 3 chén nước lấy 1 chén, uống ấm sau ăn 30 phút.',
-      timeline: [
-        {
-          date: new Date().toLocaleString('vi-VN'),
-          doctor: currentUser?.name || 'Lễ tân',
-          summary: 'Tiếp nhận bệnh nhân mới đăng ký khám.',
-        },
-      ],
+  const addPatient = async (data: Partial<Patient>) => {
+    const raw = await apiClient.post('/patients', {
+      ho_ten: data.name || 'Bệnh nhân mới',
+      ngay_sinh: data.yob ? `${data.yob}-01-01` : undefined,
+      gioi_tinh: data.gender,
+      so_dien_thoai: data.phone,
+      dia_chi: data.address,
+      so_dinh_danh: data.bhyt,
+      ghi_chu_di_ung: data.symptom,
+    });
+    const createdPatient = (raw as any)?.data ?? raw;
+    const visitRaw = await apiClient.post('/visits', { benh_nhan_id: createdPatient.benh_nhan_id });
+    const createdVisit = (visitRaw as any)?.data ?? visitRaw;
+    const newPat = {
+      ...mapApiPatient({ ...createdPatient, lan_kham: [createdVisit] }),
+      status: 'Chờ khám' as const,
+      visitId: createdVisit.lan_kham_id,
+      queueTime: createdVisit.tao_luc,
     };
     setPatients((prev) => [newPat, ...prev]);
-    setActivePatientId(newId);
-    addAudit('TIẾP ĐÓN', newId, `Tiếp nhận bệnh nhân ${newPat.name}`);
-    message.success(`Đã tiếp nhận bệnh nhân ${newPat.name} (${newId})`);
+    setActivePatientId(newPat.id);
+    addAudit('TIẾP ĐÓN', newPat.id, `Tiếp nhận bệnh nhân ${newPat.name}`);
+    message.success(`Đã tiếp nhận bệnh nhân ${newPat.name} (${newPat.id})`);
   };
 
-  const deletePatient = (id: string) => {
+  const deletePatient = async (id: string) => {
     const pat = patients.find((p) => p.id === id);
+    try {
+      await apiClient.delete(`/patients/${id}`);
+    } catch {
+      message.error('Không thể xóa bệnh nhân đã có lịch sử khám');
+      return;
+    }
     setPatients((prev) => prev.filter((p) => p.id !== id));
     if (activePatientId === id) {
       const remaining = patients.filter((p) => p.id !== id);
@@ -510,7 +712,35 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     message.success(`Đã xóa hồ sơ bệnh nhân ${pat?.name || id}`);
   };
 
-  const updatePatientExamination = (
+  const updatePatient = async (id: string, data: Partial<Patient>) => {
+    const raw = await apiClient.patch(`/patients/${id}`, {
+      ho_ten: data.name,
+      ngay_sinh: data.yob ? `${data.yob}-01-01` : undefined,
+      gioi_tinh: data.gender,
+      so_dien_thoai: data.phone,
+      dia_chi: data.address,
+      so_dinh_danh: data.bhyt,
+      ghi_chu_di_ung: data.symptom,
+    });
+    const updated = mapApiPatient((raw as any)?.data ?? raw);
+    setPatients((prev) => prev.map((patient) => patient.id === id ? { ...patient, ...updated, status: patient.status, visitId: patient.visitId, visitCount: patient.visitCount } : patient));
+    message.success(`Đã cập nhật thông tin bệnh nhân ${updated.name}`);
+  };
+
+  const claimPatient = async (patientId: string) => {
+    const patient = patients.find((item) => item.id === patientId);
+    if (!patient?.visitId || !currentUser?.staffId) {
+      message.error('Bệnh nhân chưa có lượt chờ khám hoặc tài khoản chưa gắn với nhân viên');
+      return;
+    }
+    await apiClient.post(`/visits/${patient.visitId}/claim`, { nhan_vien_id: currentUser.staffId });
+    setPatients((prev) => prev.map((item) => item.id === patientId ? { ...item, status: 'Đang khám' } : item));
+    addAudit('TIẾP NHẬN BỆNH NHÂN', patientId, `Bác sĩ ${currentUser.name} nhận bệnh nhân ${patient.name}`);
+    setActivePatientId(patientId);
+    message.success(`Đã nhận bệnh nhân ${patient.name}`);
+  };
+
+  const updatePatientExamination = async (
     id: string,
     vitals: Vitals,
     tuChan: TuChan,
@@ -518,6 +748,26 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     packs?: number,
     guide?: string
   ) => {
+    const patient = patients.find((item) => item.id === id);
+    if (!patient?.visitId) {
+      message.error('Bệnh nhân chưa có lượt khám để lưu hồ sơ lâm sàng');
+      return;
+    }
+    const [systolic, diastolic] = (vitals.bp || '').split('/').map((value) => Number(value));
+    try {
+      await apiClient.patch(`/visits/${patient.visitId}/clinical`, {
+        nhiet_do: vitals.temp ? Number(vitals.temp) : undefined,
+        huyet_ap_tam_thu: Number.isFinite(systolic) ? systolic : undefined,
+        huyet_ap_tam_truong: Number.isFinite(diastolic) ? diastolic : undefined,
+        nhip_tim: vitals.pulse ? Number(vitals.pulse) : undefined,
+        can_nang_kg: vitals.weight ? Number(vitals.weight) : undefined,
+        chan_doan_y_hoc_co_truyen: diagnosis,
+        ghi_chu_bac_si: JSON.stringify(tuChan),
+      });
+    } catch {
+      message.error('Không thể lưu hồ sơ khám vào database');
+      return;
+    }
     setPatients((prev) =>
       prev.map((p) => {
         if (p.id !== id) return p;
@@ -634,10 +884,32 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     message.info('Đã xóa vị thuốc khỏi đơn');
   };
 
-  const finalizePrescription = (patientId: string) => {
+  const finalizePrescription = async (patientId: string) => {
     const pat = patients.find((p) => p.id === patientId);
     if (!pat || pat.prescription.length === 0) {
       message.warning('Đơn thuốc chưa có vị thuốc nào');
+      return;
+    }
+    if (!pat.visitId) {
+      message.error('Bệnh nhân chưa có lượt khám để hoàn tất đơn');
+      return;
+    }
+    const [systolic, diastolic] = (pat.vitals.bp || '').split('/').map((value) => Number(value));
+    try {
+      await apiClient.post(`/visits/${pat.visitId}/finalize`, {
+        nhan_vien_ke_id: currentUser?.staffId,
+        nhiet_do: pat.vitals.temp ? Number(pat.vitals.temp) : undefined,
+        huyet_ap_tam_thu: pat.vitals.bp && Number.isFinite(systolic) ? systolic : undefined,
+        huyet_ap_tam_truong: pat.vitals.bp && Number.isFinite(diastolic) ? diastolic : undefined,
+        nhip_tim: pat.vitals.pulse ? Number(pat.vitals.pulse) : undefined,
+        can_nang_kg: pat.vitals.weight ? Number(pat.vitals.weight) : undefined,
+        chan_doan_y_hoc_co_truyen: pat.diagnosis,
+        ghi_chu_bac_si: JSON.stringify(pat.tuChan),
+        procedures: pat.procedures.map((procedure) => ({ name: procedure.name, price: procedure.price })),
+        prescription: pat.prescription.map((item) => ({ name: item.name, qty: item.qty, unit: item.unit, price: item.price })),
+      });
+    } catch {
+      message.error('Không thể lưu đầy đủ hồ sơ, thủ thuật và đơn thuốc vào database');
       return;
     }
     const packs = pat.packs || 5;
@@ -704,6 +976,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
 
     addAudit('HOÀN TẤT KÊ ĐƠN', patientId, `Tạo phiếu bốc ${newDispensingOrder.code} và hóa đơn ${newInvoice.code}`);
+    const nextPatient = sortQueue(patients).find((item) => item.id !== patientId && item.status === 'Chờ khám');
+    setActivePatientId(nextPatient?.id || null);
     message.success(`Đã lưu đơn thuốc, tạo phiếu bốc thuốc và hóa đơn viện phí (${newInvoice.total.toLocaleString()} ₫)!`);
   };
 
@@ -714,60 +988,189 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     message.success(`Đã thêm thủ thuật: ${proc.name}`);
   };
 
+  const updateProcedure = (id: string, proc: Omit<Procedure, 'id'>) => {
+    setProcedures((prev) => prev.map((item) => item.id === id ? { ...proc, id } : item));
+    addAudit('CẬP NHẬT THỦ THUẬT', id, `Cập nhật thủ thuật ${proc.name}`);
+    message.success('Đã cập nhật thủ thuật');
+  };
+
+  const deleteProcedure = (id: string) => {
+    setProcedures((prev) => prev.filter((item) => item.id !== id));
+    addAudit('XÓA THỦ THUẬT', id, 'Xóa thủ thuật khỏi danh mục');
+    message.success('Đã xóa thủ thuật');
+  };
+
   const addMedicine = (med: Omit<Medicine, 'id'>) => {
-    const newId = `M0${medicines.length + 1}`;
+    const newId = crypto.randomUUID();
     setMedicines((prev) => [...prev, { ...med, id: newId }]);
     addAudit('THÊM DƯỢC LIỆU', newId, `Thêm vị thuốc: ${med.name}`);
     message.success(`Đã thêm vị thuốc: ${med.name}`);
   };
 
+  const updateMedicine = (id: string, med: Omit<Medicine, 'id'>) => {
+    const current = medicines.find((item) => item.id === id);
+    if (!current) return;
+    if ((med.name !== current.name || med.unit !== current.unit) && (medicineLots.some((lot) => lot.medicineId === id) || stockInReceipts.some((receipt) => receipt.items?.some((item) => item.medicineId === id)))) {
+      message.error('Dược liệu đã có lô hoặc phiếu nhập: không thể đổi tên và đơn vị tính');
+      return;
+    }
+    setMedicines((prev) => prev.map((item) => item.id === id ? { ...med, id, stockQty: item.stockQty } : item));
+    addAudit('CẬP NHẬT DƯỢC LIỆU', id, `Cập nhật dược liệu ${med.name}`);
+    message.success('Đã cập nhật dược liệu');
+  };
+
+  const deleteMedicine = (id: string) => {
+    const current = medicines.find((item) => item.id === id);
+    if (medicineLots.some((lot) => lot.medicineId === id) || stockInReceipts.some((receipt) => receipt.items?.some((item) => item.medicineId === id)) || patients.some((patient) => patient.prescription.some((item) => item.name === current?.name))) {
+      message.error('Dược liệu đang được sử dụng trong lô, phiếu nhập hoặc đơn thuốc');
+      return;
+    }
+    setMedicines((prev) => prev.filter((item) => item.id !== id));
+    addAudit('XÓA DƯỢC LIỆU', id, 'Xóa dược liệu khỏi danh mục');
+    message.success('Đã xóa dược liệu');
+  };
+
   const addStockInReceipt = (receipt: Omit<StockInReceipt, 'id' | 'code'>) => {
-    const newCode = `PNK-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(stockInReceipts.length + 1).padStart(2, '0')}`;
+    const newCode = `PNK-${new Date().getFullYear()}-${Date.now()}`;
     const newRc: StockInReceipt = {
       ...receipt,
-      id: `NK0${stockInReceipts.length + 1}`,
+      id: crypto.randomUUID(),
       code: newCode,
+      status: 'DRAFT',
     };
     setStockInReceipts((prev) => [newRc, ...prev]);
     addAudit('NHẬP KHO DƯỢC LIỆU', newCode, `Nhập kho từ ${receipt.supplierName} - ${receipt.totalAmount.toLocaleString()} ₫`);
-    message.success(`Đã tạo phiếu nhập kho ${newCode}`);
+    message.success(`Đã lưu nháp phiếu nhập ${newCode}`);
   };
 
-  const addAppointment = (app: Omit<Appointment, 'id' | 'code' | 'status'>) => {
-    const newCode = `LH-${new Date().getFullYear()}-${String(appointments.length + 1).padStart(3, '0')}`;
-    const newApp: Appointment = {
-      ...app,
-      id: `AP0${appointments.length + 1}`,
-      code: newCode,
-      status: 'CHO_KHAM',
-    };
-    setAppointments((prev) => [newApp, ...prev]);
-    addAudit('ĐẶT LỊCH HẸN', newCode, `Hẹn khám cho ${app.patientName} lúc ${app.time} ngày ${app.date}`);
-    message.success(`Đã đặt lịch hẹn khám thành công: ${newCode}`);
+  const updateStockInReceipt = (id: string, receipt: Omit<StockInReceipt, 'id' | 'code'>) => {
+    const current = stockInReceipts.find((item) => item.id === id);
+    if (!current || current.status !== 'DRAFT') return message.error('Chỉ sửa được phiếu nháp');
+    setStockInReceipts((prev) => prev.map((item) => item.id === id ? { ...receipt, id, code: item.code, status: 'DRAFT' } : item));
+    addAudit('CẬP NHẬT PHIẾU NHẬP', id, `Cập nhật phiếu nhập từ ${receipt.supplierName}`);
+    message.success('Đã cập nhật phiếu nhập kho');
   };
 
-  const checkInAppointment = (appointmentId: string) => {
-    setAppointments((prev) =>
-      prev.map((a) => (a.id === appointmentId ? { ...a, status: 'DANG_KHAM' } : a))
-    );
-    const app = appointments.find((a) => a.id === appointmentId);
-    if (app) {
-      // Find patient or create quick record
-      const existingPat = patients.find((p) => p.name.toLowerCase() === app.patientName.toLowerCase() || p.phone === app.phone);
-      if (existingPat) {
-        setActivePatientId(existingPat.id);
-        message.success(`Đã tiếp đón bệnh nhân ${app.patientName} vào phòng khám`);
-      } else {
-        addPatient({
-          name: app.patientName,
-          phone: app.phone,
-          symptom: app.reason,
-        });
-      }
+  const deleteStockInReceipt = (id: string) => {
+    if (stockInReceipts.find((item) => item.id === id)?.status !== 'DRAFT') return message.error('Chỉ xóa được phiếu nháp');
+    setStockInReceipts((prev) => prev.filter((item) => item.id !== id));
+    addAudit('XÓA PHIẾU NHẬP', id, 'Xóa phiếu nhập kho');
+    message.success('Đã xóa phiếu nhập kho');
+  };
+
+  const postStockInReceipt = (id: string) => {
+    const receipt = stockInReceipts.find((item) => item.id === id);
+    if (!receipt || receipt.status !== 'DRAFT' || !receipt.items?.length) return message.error('Phiếu nhập không hợp lệ');
+    const today = new Date().toISOString().slice(0, 10);
+    if (receipt.items.some((item) => !medicines.some((med) => med.id === item.medicineId) || !item.lotNumber.trim() || !Number.isFinite(item.quantity) || item.quantity <= 0 || !Number.isFinite(item.costPrice) || item.costPrice < 0 || !item.expDate || item.expDate < today)) return message.error('Kiểm tra dược liệu, số lô, số lượng và hạn dùng');
+    const keys = receipt.items.map((item) => `${item.medicineId}:${item.lotNumber.trim()}`);
+    if (new Set(keys).size !== keys.length) return message.error('Không được trùng số lô của cùng dược liệu trong phiếu');
+    if (receipt.items.some((item) => medicineLots.some((lot) => lot.medicineId === item.medicineId && lot.lotNumber === item.lotNumber.trim() && lot.expDate !== item.expDate))) return message.error('Lô hiện có có hạn dùng khác với phiếu nhập');
+    const lots: MedicineLot[] = receipt.items.map((item) => {
+      const med = medicines.find((entry) => entry.id === item.medicineId)!;
+      const existing = medicineLots.find((lot) => lot.medicineId === med.id && lot.lotNumber === item.lotNumber.trim());
+      return { id: existing?.id || crypto.randomUUID(), receiptId: id, medicineId: med.id, medicineName: med.name, lotNumber: item.lotNumber.trim(), supplier: receipt.supplierName, mfgDate: existing?.mfgDate || '', expDate: item.expDate, quantity: item.quantity, unit: med.unit, status: 'VALID' };
+    });
+    setMedicineLots((prev) => [
+      ...prev.map((lot) => {
+        const incoming = lots.find((item) => item.id === lot.id);
+        return incoming ? { ...lot, quantity: lot.quantity + incoming.quantity } : lot;
+      }),
+      ...lots.filter((lot) => !prev.some((existing) => existing.id === lot.id)),
+    ]);
+    setStockMovements((prev) => [...lots.map((lot) => ({ id: crypto.randomUUID(), date: new Date().toISOString(), type: 'IN' as const, reference: receipt.code, medicineName: lot.medicineName, lotNumber: lot.lotNumber, quantity: lot.quantity })), ...prev]);
+    setMedicines((prev) => prev.map((med) => {
+      const added = receipt.items!.filter((item) => item.medicineId === med.id);
+      return added.length ? { ...med, stockQty: med.stockQty + added.reduce((sum, item) => sum + item.quantity, 0), costPrice: added[added.length - 1].costPrice } : med;
+    }));
+    setStockInReceipts((prev) => prev.map((item) => item.id === id ? { ...item, status: 'POSTED' } : item));
+    addAudit('XÁC NHẬN NHẬP KHO', id, `Nhập ${receipt.items.length} lô từ ${receipt.supplierName}`);
+    message.success('Đã xác nhận nhập kho và cập nhật tồn theo lô');
+  };
+
+  const addPresetFormula = (formula: Omit<PresetFormula, 'id'>) => {
+    const id = crypto.randomUUID();
+    setPresetFormulas((prev) => [...prev, { ...formula, id }]);
+    addAudit('THÊM BÀI THUỐC MẪU', id, `Thêm bài thuốc ${formula.name}`);
+    message.success('Đã thêm bài thuốc mẫu');
+  };
+
+  const updatePresetFormula = (id: string, formula: Omit<PresetFormula, 'id'>) => {
+    setPresetFormulas((prev) => prev.map((item) => item.id === id ? { ...formula, id } : item));
+    addAudit('SỬA BÀI THUỐC MẪU', id, `Cập nhật bài thuốc ${formula.name}`);
+    message.success('Đã cập nhật bài thuốc mẫu');
+  };
+
+  const deletePresetFormula = (id: string) => {
+    const formula = presetFormulas.find((item) => item.id === id);
+    if (!formula) return;
+    setPresetFormulas((prev) => prev.filter((item) => item.id !== id));
+    addAudit('XÓA BÀI THUỐC MẪU', id, `Xóa bài thuốc ${formula.name}`);
+    message.success('Đã xóa bài thuốc mẫu');
+  };
+
+  const addAppointment = async (app: Omit<Appointment, 'id' | 'code' | 'status'>) => {
+    let patient = patients.find((p) => p.phone === app.phone || p.name.toLowerCase() === app.patientName.toLowerCase());
+    if (!patient || !/^[0-9a-f-]{36}$/i.test(patient.id)) {
+      const rawPatient = await apiClient.post('/patients', { ho_ten: app.patientName, so_dien_thoai: app.phone });
+      patient = mapApiPatient((rawPatient as any)?.data ?? rawPatient);
+      setPatients((prev) => [patient!, ...prev]);
     }
+    const raw = await apiClient.post('/appointments', {
+      benh_nhan_id: patient.id,
+      bat_dau_luc: `${app.date}T${app.time}:00`,
+      ly_do_kham: app.reason,
+    });
+    const newApp = mapApiAppointment((raw as any)?.data ?? raw);
+    setAppointments((prev) => [newApp, ...prev]);
+    addAudit('ĐẶT LỊCH HẸN', newApp.code, `Hẹn khám cho ${app.patientName} lúc ${app.time} ngày ${app.date}`);
+    message.success(`Đã đặt lịch hẹn khám thành công: ${newApp.code}`);
+  };
+
+  const checkInAppointment = async (appointmentId: string) => {
+    const raw = await apiClient.post(`/appointments/${appointmentId}/check-in`);
+    const updated = mapApiAppointment((raw as any)?.data ?? raw);
+    setAppointments((prev) => prev.map((a) => (a.id === appointmentId ? updated : a)));
+    const existingPat = patients.find((p) => p.name.toLowerCase() === updated.patientName.toLowerCase() || p.phone === updated.phone);
+    if (existingPat) setActivePatientId(existingPat.id);
+    message.success(`Đã tiếp đón bệnh nhân ${updated.patientName} vào hàng đợi khám`);
   };
 
   const updateDispensingStatus = (orderId: string, status: DispensingOrder['status']) => {
+    const order = dispensingOrders.find((item) => item.id === orderId);
+    if (!order) return false;
+    if (status === 'DA_BOC') {
+      if (order.status !== 'DANG_BOC') return false;
+      if (!order.items.every((item) => item.checked)) {
+        message.warning('Vui lòng xác nhận đã cân đủ tất cả vị thuốc');
+        return false;
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const nextLots = medicineLots.map((lot) => ({ ...lot }));
+      const movements: StockMovement[] = [];
+      const needs = new Map<string, number>();
+      for (const item of order.items) needs.set(item.medicineName, (needs.get(item.medicineName) || 0) + Number(item.totalQty));
+      for (const [name, required] of needs) {
+        let remaining = required;
+        const available = nextLots.filter((lot) => lot.medicineName === name && lot.quantity > 0 && (!lot.expDate || lot.expDate >= today))
+          .sort((a, b) => (a.expDate || '9999-12-31').localeCompare(b.expDate || '9999-12-31'));
+        for (const lot of available) {
+          const used = Math.min(remaining, lot.quantity);
+          lot.quantity -= used;
+          if (used > 0) movements.push({ id: crypto.randomUUID(), date: new Date().toISOString(), type: 'OUT', reference: order.code, medicineName: name, lotNumber: lot.lotNumber, quantity: used });
+          remaining -= used;
+          if (remaining <= 0) break;
+        }
+        if (remaining > 0) {
+          message.error(`Không đủ tồn kho hợp lệ cho ${name}: thiếu ${remaining} gam`);
+          return false;
+        }
+      }
+      setMedicineLots(nextLots);
+      setStockMovements((prev) => [...movements, ...prev]);
+      setMedicines((prev) => prev.map((med) => ({ ...med, stockQty: nextLots.filter((lot) => lot.medicineId === med.id).reduce((sum, lot) => sum + lot.quantity, 0) })));
+      addAudit('XUẤT KHO BỐC THUỐC', orderId, `Trừ tồn kho theo lô cho phiếu ${order.code}`);
+    }
     setDispensingOrders((prev) =>
       prev.map((order) =>
         order.id === orderId
@@ -781,14 +1184,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
     addAudit('BỐC THUỐC', orderId, `Cập nhật trạng thái phiếu bốc thuốc sang ${status}`);
     message.success(`Cập nhật trạng thái phiếu bốc thuốc: ${status}`);
+    return true;
   };
 
   const toggleDispensingItemCheck = (orderId: string, itemIndex: number) => {
     setDispensingOrders((prev) =>
       prev.map((order) => {
         if (order.id !== orderId) return order;
-        const newItems = [...order.items];
-        newItems[itemIndex].checked = !newItems[itemIndex].checked;
+        const newItems = order.items.map((item, index) => index === itemIndex ? { ...item, checked: !item.checked } : item);
         return { ...order, items: newItems };
       })
     );
@@ -827,6 +1230,20 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     message.success(`Đã thêm nhân sự: ${st.name}`);
   };
 
+  const updateStaff = (id: string, st: Omit<Staff, 'id' | 'code'>) => {
+    setStaffList((prev) => prev.map((item) => item.id === id ? { ...st, id, code: item.code } : item));
+    addAudit('CẬP NHẬT NHÂN SỰ', id, `Cập nhật thông tin nhân viên ${st.name}`);
+    message.success('Đã cập nhật nhân sự');
+  };
+
+  const deactivateStaff = (id: string) => {
+    const staff = staffList.find((item) => item.id === id);
+    if (!staff || staff.status === 'INACTIVE') return;
+    setStaffList((prev) => prev.map((item) => item.id === id ? { ...item, status: 'INACTIVE' } : item));
+    addAudit('NGỪNG HOẠT ĐỘNG NHÂN SỰ', id, `Ngừng hoạt động nhân viên ${staff.name}`);
+    message.success(`Đã ngừng hoạt động nhân viên ${staff.name}`);
+  };
+
   const updateClinicSettings = (settings: ClinicSetting) => {
     setClinicSettings(settings);
     addAudit('CÀI ĐẶT PHÒNG KHÁM', 'phong_kham', 'Cập nhật thông tin và cấu hình giá khám phòng khám');
@@ -843,7 +1260,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activePatientId,
         selectPatient,
         addPatient,
+        updatePatient,
         deletePatient,
+        claimPatient,
         updatePatientExamination,
         addPatientProcedure,
         removePatientProcedure,
@@ -853,12 +1272,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         finalizePrescription,
         procedures,
         addProcedure,
+        updateProcedure,
+        deleteProcedure,
         medicines,
         addMedicine,
+        updateMedicine,
+        deleteMedicine,
         medicineLots,
+        stockMovements,
         stockInReceipts,
         addStockInReceipt,
+        updateStockInReceipt,
+        deleteStockInReceipt,
+        postStockInReceipt,
         presetFormulas,
+        addPresetFormula,
+        updatePresetFormula,
+        deletePresetFormula,
         appointments,
         addAppointment,
         checkInAppointment,
@@ -870,6 +1300,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         refundInvoice,
         staffList,
         addStaff,
+        updateStaff,
+        deactivateStaff,
         clinicSettings,
         updateClinicSettings,
         auditLogs,

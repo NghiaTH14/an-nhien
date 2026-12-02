@@ -26,7 +26,6 @@ export const AppointmentsPage: React.FC = () => {
   const { appointments, addAppointment, checkInAppointment, staffList } = useClinic();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [filterDoctor, setFilterDoctor] = useState<string>('all');
-  const [filterStatus, setFilterStatus] = useState<string>('all');
   const [form] = Form.useForm();
   const navigate = useNavigate();
 
@@ -52,8 +51,7 @@ export const AppointmentsPage: React.FC = () => {
 
   const filteredAppointments = appointments.filter((app) => {
     const matchDoc = filterDoctor === 'all' || app.doctorId === filterDoctor;
-    const matchStatus = filterStatus === 'all' || app.status === filterStatus;
-    return matchDoc && matchStatus;
+    return matchDoc && app.status === 'CHO_KHAM';
   });
 
   const columns: ColumnsType<Appointment> = [
@@ -160,7 +158,7 @@ export const AppointmentsPage: React.FC = () => {
           >
             <div>
               <Title level={4} style={{ margin: 0, color: '#0f172a' }}>
-                Quản Lý Lịch Hẹn & Tiếp Đón (lich_hen)
+              Lịch hẹn
               </Title>
               <Text type="secondary" style={{ fontSize: 12 }}>
                 Điều phối hàng chờ khám bệnh nhân và tiếp đón vào buồng chẩn trị
@@ -185,20 +183,7 @@ export const AppointmentsPage: React.FC = () => {
                 style={{ width: '100%' }}
                 options={[
                   { value: 'all', label: 'Tất cả bác sĩ' },
-                  ...staffList.filter(s => s.roleCode === 'DOCTOR').map(d => ({ value: d.id, label: d.name })),
-                ]}
-              />
-            </Col>
-            <Col xs={24} sm={8}>
-              <Select
-                value={filterStatus}
-                onChange={setFilterStatus}
-                style={{ width: '100%' }}
-                options={[
-                  { value: 'all', label: 'Tất cả trạng thái' },
-                  { value: 'CHO_KHAM', label: 'Chờ khám' },
-                  { value: 'DANG_KHAM', label: 'Đang khám' },
-                  { value: 'HOAN_THANH', label: 'Hoàn thành' },
+                  ...staffList.filter(s => s.roleCode === 'DOCTOR' && s.status === 'ACTIVE').map(d => ({ value: d.id, label: d.name })),
                 ]}
               />
             </Col>
@@ -250,7 +235,7 @@ export const AppointmentsPage: React.FC = () => {
             rules={[{ required: true }]}
           >
             <Select
-              options={staffList.filter(s => s.roleCode === 'DOCTOR').map(d => ({ value: d.id, label: `${d.name} (${d.specialty})` }))}
+              options={staffList.filter(s => s.roleCode === 'DOCTOR' && s.status === 'ACTIVE').map(d => ({ value: d.id, label: `${d.name} (${d.specialty})` }))}
             />
           </Form.Item>
 

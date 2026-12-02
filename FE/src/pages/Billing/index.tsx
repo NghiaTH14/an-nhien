@@ -12,14 +12,15 @@ import {
   Modal,
   Descriptions,
   Radio,
-  Popconfirm,
   QRCode,
+  Input,
 } from 'antd';
 import {
   DollarOutlined,
   PrinterOutlined,
   CheckCircleOutlined,
-  RollbackOutlined,
+  EyeOutlined,
+  SearchOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useClinic } from '@/context/ClinicContext';
@@ -28,8 +29,10 @@ import { Invoice } from '@/types';
 const { Title, Text } = Typography;
 
 export const BillingPage: React.FC = () => {
-  const { invoices, payInvoice, refundInvoice } = useClinic();
+  const { invoices, payInvoice } = useClinic();
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
+  const [searchText, setSearchText] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'VIETQR' | 'POS'>('VIETQR');
 
   const handleConfirmPayment = () => {
@@ -51,27 +54,8 @@ export const BillingPage: React.FC = () => {
       render: (_, r) => (
         <div>
           <span style={{ fontWeight: 700, color: '#0f172a' }}>{r.patientName}</span>
-          <span style={{ fontSize: 11, color: '#64748b', marginLeft: 6 }}>({r.patientId})</span>
         </div>
       ),
-    },
-    {
-      title: 'Tiền khám (VNĐ)',
-      dataIndex: 'examFee',
-      key: 'examFee',
-      render: (val) => `${Number(val ?? 0).toLocaleString()} ₫`,
-    },
-    {
-      title: 'Tiền thủ thuật',
-      dataIndex: 'procedureFee',
-      key: 'procedureFee',
-      render: (val) => `${Number(val ?? 0).toLocaleString()} ₫`,
-    },
-    {
-      title: 'Tiền thuốc thang',
-      dataIndex: 'medicineFee',
-      key: 'medicineFee',
-      render: (val) => `${Number(val ?? 0).toLocaleString()} ₫`,
     },
     {
       title: 'Tổng thanh toán',
@@ -104,6 +88,7 @@ export const BillingPage: React.FC = () => {
       key: 'act',
       render: (_, r) => (
         <Space size="small">
+          <Button size="small" icon={<EyeOutlined />} title="Xem chi tiết hóa đơn" aria-label={`Xem chi tiết hóa đơn ${r.code}`} onClick={() => setViewingInvoice(r)} />
           {r.status === 'CHUA_THANH_TOAN' && (
             <Button
               type="primary"
@@ -116,21 +101,7 @@ export const BillingPage: React.FC = () => {
             </Button>
           )}
           {r.status === 'DA_THANH_TOAN' && (
-            <>
-              <Button size="small" icon={<PrinterOutlined />}>
-                In phiếu thu
-              </Button>
-              <Popconfirm
-                title="Xác nhận hoàn tiền cho hóa đơn này?"
-                onConfirm={() => refundInvoice(r.id)}
-                okText="Hoàn tiền"
-                cancelText="Hủy"
-              >
-                <Button size="small" danger icon={<RollbackOutlined />}>
-                  Hoàn tiền
-                </Button>
-              </Popconfirm>
-            </>
+            <Button size="small" icon={<PrinterOutlined />}>In</Button>
           )}
         </Space>
       ),
@@ -144,6 +115,12 @@ export const BillingPage: React.FC = () => {
   const totalPending = invoices
     .filter((i) => i.status === 'CHUA_THANH_TOAN')
     .reduce((sum, i) => sum + i.total, 0);
+
+  const search = searchText.trim().toLocaleLowerCase('vi-VN');
+  const filteredInvoices = invoices.filter((invoice) =>
+    invoice.code.toLocaleLowerCase('vi-VN').includes(search) ||
+    invoice.patientName.toLocaleLowerCase('vi-VN').includes(search)
+  );
 
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: '24px', backgroundColor: '#f1f5f9' }}>
@@ -168,7 +145,7 @@ export const BillingPage: React.FC = () => {
           >
             <div>
               <Title level={4} style={{ margin: 0, color: '#0f172a' }}>
-                Thu Ngân & Hóa Đơn Viện Phí (hoa_don & thanh_toan)
+                Thu Ngân & Hóa Đơn Viện Phí
               </Title>
               <Text type="secondary" style={{ fontSize: 12 }}>
                 Tổng hợp chi phí khám bệnh, thủ thuật trị liệu, tiền thuốc thang và phương thức thanh toán
@@ -209,14 +186,41 @@ export const BillingPage: React.FC = () => {
             </Col>
           </Row>
 
+          <Input
+            prefix={<SearchOutlined />}
+            placeholder="Tìm theo mã hóa đơn hoặc tên bệnh nhân"
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+            allowClear
+            style={{ maxWidth: 380, marginBottom: 16 }}
+            aria-label="Tìm hóa đơn"
+          />
           <Table
             columns={columns}
-            dataSource={invoices}
+            dataSource={filteredInvoices}
             rowKey="id"
             pagination={{ pageSize: 8 }}
           />
         </Card>
       </div>
+
+      <Modal title={`Chi tiết hóa đơn ${viewingInvoice?.code || ''}`} open={!!viewingInvoice} onCancel={() => setViewingInvoice(null)} footer={<Button onClick={() => setViewingInvoice(null)}>Đóng</Button>}>
+        {viewingInvoice && (
+          <Descriptions bordered size="small" column={1}>
+            <Descriptions.Item label="Bệnh nhân">{viewingInvoice.patientName}</Descriptions.Item>
+            <Descriptions.Item label="Bác sĩ">{viewingInvoice.doctorName || '-'}</Descriptions.Item>
+            <Descriptions.Item label="Ngày tạo">{viewingInvoice.createdAt || '-'}</Descriptions.Item>
+            <Descriptions.Item label="Tiền khám">{Number(viewingInvoice.examFee ?? 0).toLocaleString()} ₫</Descriptions.Item>
+            <Descriptions.Item label="Tiền thủ thuật">{Number(viewingInvoice.procedureFee ?? 0).toLocaleString()} ₫</Descriptions.Item>
+            <Descriptions.Item label="Tiền thuốc thang">{Number(viewingInvoice.medicineFee ?? 0).toLocaleString()} ₫</Descriptions.Item>
+            <Descriptions.Item label="Giảm giá">{Number(viewingInvoice.discount ?? 0).toLocaleString()} ₫</Descriptions.Item>
+            <Descriptions.Item label="Tổng thanh toán"><Text strong>{Number(viewingInvoice.total ?? 0).toLocaleString()} ₫</Text></Descriptions.Item>
+            <Descriptions.Item label="Trạng thái">{viewingInvoice.status === 'DA_THANH_TOAN' ? 'Đã thanh toán' : viewingInvoice.status === 'CHUA_THANH_TOAN' ? 'Chưa thanh toán' : 'Đã hoàn tiền'}</Descriptions.Item>
+            {viewingInvoice.paymentMethod && <Descriptions.Item label="Phương thức thanh toán">{viewingInvoice.paymentMethod === 'VIETQR' ? 'VietQR' : viewingInvoice.paymentMethod === 'POS' ? 'Thẻ POS' : 'Tiền mặt'}</Descriptions.Item>}
+            {viewingInvoice.paidAt && <Descriptions.Item label="Thời gian thanh toán">{viewingInvoice.paidAt}</Descriptions.Item>}
+          </Descriptions>
+        )}
+      </Modal>
 
       {/* Modal: Xác nhận thanh toán & VietQR */}
       <Modal
@@ -245,7 +249,6 @@ export const BillingPage: React.FC = () => {
               <Descriptions.Item label="Bệnh nhân">
                 <b>{selectedInvoice.patientName}</b>
               </Descriptions.Item>
-              <Descriptions.Item label="Mã BN">{selectedInvoice.patientId}</Descriptions.Item>
               <Descriptions.Item label="Tiền khám">
                 {Number(selectedInvoice.examFee ?? 0).toLocaleString()} ₫
               </Descriptions.Item>

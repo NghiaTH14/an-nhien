@@ -13,8 +13,10 @@ import {
   Select,
   Row,
   Col,
+  Popconfirm,
+  Descriptions,
 } from 'antd';
-import { PlusOutlined, UserOutlined } from '@ant-design/icons';
+import { PlusOutlined, UserOutlined, EditOutlined, DeleteOutlined, EyeOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useClinic } from '@/context/ClinicContext';
 import { Staff } from '@/types';
@@ -22,12 +24,14 @@ import { Staff } from '@/types';
 const { Title, Text } = Typography;
 
 export const StaffPage: React.FC = () => {
-  const { staffList, addStaff } = useClinic();
+  const { staffList, addStaff, updateStaff, deactivateStaff } = useClinic();
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [viewingStaff, setViewingStaff] = useState<Staff | null>(null);
   const [form] = Form.useForm();
 
   const handleCreate = (values: any) => {
-    addStaff({
+    const staff = {
       name: values.name,
       role: values.role,
       roleCode: values.roleCode,
@@ -35,10 +39,19 @@ export const StaffPage: React.FC = () => {
       licenseNumber: values.licenseNumber || '-',
       phone: values.phone,
       email: values.email || '',
-      status: 'ACTIVE',
-    });
+      status: (editingId ? values.status : 'ACTIVE') as Staff['status'],
+    } as const;
+    if (editingId) updateStaff(editingId, staff);
+    else addStaff(staff);
     setIsModalOpen(false);
+    setEditingId(null);
     form.resetFields();
+  };
+
+  const openEdit = (staff: Staff) => {
+    setEditingId(staff.id);
+    form.setFieldsValue(staff);
+    setIsModalOpen(true);
   };
 
   const columns: ColumnsType<Staff> = [
@@ -56,7 +69,7 @@ export const StaffPage: React.FC = () => {
       ),
     },
     {
-      title: 'Vai trò (vai_tro)',
+      title: 'Vai trò',
       dataIndex: 'roleCode',
       key: 'roleCode',
       render: (code) => {
@@ -75,12 +88,6 @@ export const StaffPage: React.FC = () => {
           <div style={{ fontSize: 11, color: '#64748b' }}>{r.specialty || '-'}</div>
         </div>
       ),
-    },
-    {
-      title: 'Chứng chỉ hành nghề (CCHN)',
-      dataIndex: 'licenseNumber',
-      key: 'licenseNumber',
-      render: (val) => (val && val !== '-' ? <Text code>{val}</Text> : '-'),
     },
     {
       title: 'Liên hệ',
@@ -102,6 +109,21 @@ export const StaffPage: React.FC = () => {
         ) : (
           <Tag color="default">Tạm khóa</Tag>
         ),
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      render: (_, r) => (
+        <Space size="small">
+          <Button size="small" icon={<EyeOutlined />} title="Xem chi tiết" aria-label={`Xem chi tiết nhân viên ${r.name}`} onClick={() => setViewingStaff(r)} />
+          <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(r)}>Sửa</Button>
+          {r.status === 'ACTIVE' && (
+            <Popconfirm title="Ngừng hoạt động nhân viên này?" description="Hồ sơ và lịch sử liên quan vẫn được giữ lại." onConfirm={() => deactivateStaff(r.id)} okText="Xác nhận" cancelText="Hủy">
+              <Button danger size="small" icon={<DeleteOutlined />} title="Ngừng hoạt động" aria-label={`Ngừng hoạt động nhân viên ${r.name}`} />
+            </Popconfirm>
+          )}
+        </Space>
+      ),
     },
   ];
 
@@ -128,7 +150,7 @@ export const StaffPage: React.FC = () => {
           >
             <div>
               <Title level={4} style={{ margin: 0, color: '#0f172a' }}>
-                Đội Ngũ Nhân Sự & Phân Quyền (nhan_vien & vai_tro)
+                Đội Ngũ Nhân Sự & Phân Quyền
               </Title>
               <Text type="secondary" style={{ fontSize: 12 }}>
                 Quản lý danh sách y bác sĩ, dược sĩ kho thuốc, chứng chỉ hành nghề và tài khoản
@@ -148,9 +170,25 @@ export const StaffPage: React.FC = () => {
         </Card>
       </div>
 
+      <Modal title="Chi tiết nhân viên" open={!!viewingStaff} onCancel={() => setViewingStaff(null)} footer={<Button onClick={() => setViewingStaff(null)}>Đóng</Button>}>
+        {viewingStaff && (
+          <Descriptions bordered size="small" column={1}>
+            <Descriptions.Item label="Mã nhân viên">{viewingStaff.code}</Descriptions.Item>
+            <Descriptions.Item label="Họ và tên">{viewingStaff.name}</Descriptions.Item>
+            <Descriptions.Item label="Vai trò">{viewingStaff.roleCode}</Descriptions.Item>
+            <Descriptions.Item label="Chức danh">{viewingStaff.role}</Descriptions.Item>
+            <Descriptions.Item label="Chuyên khoa">{viewingStaff.specialty || '-'}</Descriptions.Item>
+            <Descriptions.Item label="Chứng chỉ hành nghề">{viewingStaff.licenseNumber && viewingStaff.licenseNumber !== '-' ? viewingStaff.licenseNumber : '-'}</Descriptions.Item>
+            <Descriptions.Item label="Số điện thoại">{viewingStaff.phone || '-'}</Descriptions.Item>
+            <Descriptions.Item label="Email">{viewingStaff.email || '-'}</Descriptions.Item>
+            <Descriptions.Item label="Trạng thái">{viewingStaff.status === 'ACTIVE' ? 'Đang hoạt động' : 'Ngừng hoạt động'}</Descriptions.Item>
+          </Descriptions>
+        )}
+      </Modal>
+
       {/* Modal: Thêm nhân viên */}
       <Modal
-        title="Thêm Nhân Sự Mới"
+        title={editingId ? 'Cập nhật nhân sự' : 'Thêm Nhân Sự Mới'}
         open={isModalOpen}
         onCancel={() => setIsModalOpen(false)}
         footer={null}
@@ -169,7 +207,7 @@ export const StaffPage: React.FC = () => {
             <Col span={12}>
               <Form.Item
                 name="roleCode"
-                label={<span style={{ fontSize: 11, fontWeight: 700 }}>Vai trò phân quyền (vai_tro)</span>}
+                label={<span style={{ fontSize: 11, fontWeight: 700 }}>Vai trò phân quyền</span>}
                 initialValue="DOCTOR"
                 rules={[{ required: true }]}
               >
@@ -224,6 +262,12 @@ export const StaffPage: React.FC = () => {
               </Form.Item>
             </Col>
           </Row>
+
+          {editingId && (
+            <Form.Item name="status" label="Trạng thái">
+              <Select options={[{ value: 'ACTIVE', label: 'Đang hoạt động' }, { value: 'INACTIVE', label: 'Ngừng hoạt động' }]} />
+            </Form.Item>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
             <Button onClick={() => setIsModalOpen(false)}>Hủy</Button>
